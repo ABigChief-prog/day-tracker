@@ -143,6 +143,27 @@
       </div>
     </section>
 
+    <!-- ============================== REGION (RM) ============================== -->
+    <section id="view-region" class="view" aria-label="Region">
+      <div class="card">
+        <div class="card-head">
+          <h2 id="region-title">Region</h2>
+          <button type="button" class="chip" id="btn-region-refresh">Refresh</button>
+        </div>
+        <div id="region-meta" class="muted small"></div>
+        <div class="grid-2 tight" id="region-totals"></div>
+        <div class="row">
+          <select id="region-sort" aria-label="Sort stores" style="flex:1;width:100%">
+            <option value="attention">Needs attention first</option>
+            <option value="volume">Highest 7-day avg</option>
+            <option value="trend">Biggest change</option>
+            <option value="name">Store name</option>
+          </select>
+        </div>
+      </div>
+      <div id="region-stores" class="stack"></div>
+    </section>
+
     <!-- ============================== COUNT ============================== -->
     <section id="view-count" class="view" aria-label="Cigarette count">
       <div id="count-home" class="stack" style="gap:12px">
@@ -315,6 +336,25 @@
         <button type="submit" class="btn primary block">Save profile</button>
       </form>
 
+      <div class="card" id="sync-card">
+        <div class="card-head">
+          <h2>Region sync</h2>
+          <span id="sync-badge" class="badge">Off</span>
+        </div>
+        <div id="sync-status" class="muted small">Connect to your company's sync server so your regional manager can see this store's numbers, and so your data is backed up off the phone.</div>
+        <form id="sync-form" class="stack" autocomplete="off">
+          <label class="field"><span class="label">Server address</span><input id="sync-server" type="url" inputmode="url" placeholder="https://…" autocapitalize="off" spellcheck="false" /></label>
+          <label class="field"><span class="label">Sync code</span><input id="sync-code" placeholder="ABCD-EFGH-JKMN" autocapitalize="characters" spellcheck="false" /></label>
+          <button type="submit" class="btn primary block" id="btn-sync-connect">Connect</button>
+          <p class="muted small">Your manager or admin gives you the code (or a link that fills this in).</p>
+        </form>
+        <div id="sync-connected" class="grid-2 tight hidden">
+          <button type="button" class="btn primary" id="btn-sync-now">Sync now</button>
+          <button type="button" class="btn" id="btn-sync-restore">Restore from server</button>
+          <button type="button" class="btn danger" id="btn-sync-disconnect">Disconnect</button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-head"><h2>Backup &amp; share</h2></div>
         <p class="muted small">Your data lives only on this phone. Back it up regularly, or send it to your RM.</p>
@@ -386,6 +426,9 @@
   <nav class="tabbar" aria-label="Sections">
     <button type="button" class="tab on" data-tab="today">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg><span>Today</span>
+    </button>
+    <button type="button" class="tab hidden" data-tab="region" id="tab-region">
+      <svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6" /></svg><span>Region</span>
     </button>
     <button type="button" class="tab" data-tab="count">
       <svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10" /></svg><span>Count</span><b class="tab-dot hidden" id="tab-dot-count"></b>
