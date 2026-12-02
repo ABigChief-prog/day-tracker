@@ -4,6 +4,7 @@ use crate::date::Date;
 use crate::model::*;
 
 const DAYS: i32 = 70;
+pub const SAMPLE_COUNT_PREFIX: &str = "count-sample-";
 
 pub fn build(today: Date) -> Data {
     let mut data = Data { is_sample: true, ..Default::default() };
@@ -97,5 +98,21 @@ pub fn build(today: Date) -> Data {
         todo("todo-sample-3", "Recount register 2 drawer variance", Some(-1), Priority::High, "Admin", false),
         todo("todo-sample-4", "Order receipt paper rolls", None, Priority::Low, "Inventory", true),
     ];
+    // Two weekly cigarette counts so the history and "vs last count" show up.
+    let phases = crate::count::default_phases();
+    data.count.history = [(7, 0i32), (14, 1)]
+        .iter()
+        .map(|&(ago, k)| {
+            let d = today.add_days(-ago);
+            let racks: Vec<u32> = (0..8).map(|i| 38 + ((i * 7 + k * 5) % 13) as u32).collect();
+            crate::count::Record {
+                id: format!("{SAMPLE_COUNT_PREFIX}{ago}"),
+                date: d,
+                finished_at: format!("{d}T07:30:00.000Z"),
+                phases: phases.clone(),
+                rows: vec![racks, vec![42 - k as u32 * 3, 18], vec![26 + k as u32 * 4], vec![64]],
+            }
+        })
+        .collect();
     data
 }

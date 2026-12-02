@@ -302,6 +302,7 @@ pub struct Data {
     pub entries: BTreeMap<Date, Entry>,
     pub events: Vec<RepeatEvent>,
     pub todos: Vec<Todo>,
+    pub count: crate::count::CigCount,
 }
 
 #[derive(Serialize)]
@@ -315,6 +316,7 @@ struct WireOut<'a> {
     entries: Vec<&'a Entry>,
     repeatable_events: &'a [RepeatEvent],
     todos: &'a [Todo],
+    cig_count: &'a crate::count::CigCount,
 }
 
 impl Data {
@@ -333,6 +335,7 @@ impl Data {
             entries: self.entries.values().collect(),
             repeatable_events: &self.events,
             todos: &self.todos,
+            cig_count: &self.count,
         };
         let r = if pretty { serde_json::to_string_pretty(&w) } else { serde_json::to_string(&w) };
         r.expect("serializing plain data cannot fail")

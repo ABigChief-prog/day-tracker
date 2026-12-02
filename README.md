@@ -9,6 +9,13 @@ Works offline and installs to the home screen on iPhone and Android, with no app
 - **UI shell** (`web/`): plain HTML/CSS/JS, mobile-first, no CDNs, so it works offline.
 - **Data** stays on each phone (localStorage). Backups can be shared as JSON or saved as CSV for Excel.
 
+## Cigarette count (Count tab)
+
+Rebuilt from the standalone Cig Count app (© Craft2Press LLC). Walk each section (Main Racks,
+Cage Cartons ×10, Loose Packs, Display), type one number per row, tap **Done** to move on.
+Finished counts are kept in history with the change vs. the previous count, and can be copied or
+shared as CSV. Sections are editable under **Count → Count sections**.
+
 ## Build
 
 Requires Rust (`rustup`), the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.130, and Node.

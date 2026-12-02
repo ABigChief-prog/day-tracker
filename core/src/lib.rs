@@ -3,6 +3,7 @@
 
 pub mod analytics;
 pub mod app;
+pub mod count;
 pub mod date;
 pub mod io;
 pub mod model;
@@ -106,6 +107,39 @@ impl Tracker {
     }
     pub fn delete_event(&mut self, id: &str) {
         self.app.delete_event(id)
+    }
+
+    // ---- cigarette / inventory count
+    pub fn count_view(&self) -> String {
+        json(&self.app.count_view())
+    }
+    pub fn count_start(&mut self) {
+        self.app.count_start()
+    }
+    pub fn count_enter(&mut self, value: u32) -> Result<(), JsError> {
+        self.app.count_enter(value).map_err(err)
+    }
+    pub fn count_back(&mut self) -> Result<(), JsError> {
+        self.app.count_back().map_err(err)
+    }
+    /// Returns the finished count's id, or "" if it moved on to the next section.
+    pub fn count_done_phase(&mut self, new_id: &str) -> Result<String, JsError> {
+        self.app.count_done_phase(new_id).map(Option::unwrap_or_default).map_err(err)
+    }
+    pub fn count_discard(&mut self) {
+        self.app.count_discard()
+    }
+    pub fn count_reopen(&mut self, id: &str) -> Result<(), JsError> {
+        self.app.count_reopen(id).map_err(err)
+    }
+    pub fn count_delete(&mut self, id: &str) {
+        self.app.count_delete(id)
+    }
+    pub fn count_set_phases(&mut self, phases_json: &str) -> Result<(), JsError> {
+        self.app.count_set_phases(phases_json).map_err(err)
+    }
+    pub fn count_csv(&self, id: &str) -> String {
+        self.app.count_csv(id).unwrap_or_default()
     }
 
     pub fn todos_view(&self, filter: &str, sort: &str) -> String {

@@ -23,6 +23,7 @@ pub struct ImportReport {
     pub entries: usize,
     pub events: usize,
     pub todos: usize,
+    pub counts: usize,
     pub issues: Vec<Issue>,
 }
 
@@ -69,9 +70,13 @@ impl App {
     }
 
     /// Real counts replace the demo data instead of mixing with it.
+    /// A cigarette count already done in demo mode is real work, so it survives.
     fn go_live(&mut self) {
         if self.data.is_sample {
+            let mut count = std::mem::take(&mut self.data.count);
+            count.history.retain(|r| !r.id.starts_with(sample::SAMPLE_COUNT_PREFIX));
             self.clear_all();
+            self.data.count = count;
         }
     }
 
@@ -85,6 +90,7 @@ impl App {
             profile: p.profile.unwrap_or_default(),
             events: p.events.unwrap_or_default(),
             todos: p.todos.unwrap_or_default(),
+            count: p.count.unwrap_or_default(),
             ..Default::default()
         };
         for e in p.entries {
@@ -100,13 +106,18 @@ impl App {
 
     pub fn load_sample(&mut self) {
         let profile = std::mem::take(&mut self.data.profile);
+        let phases = std::mem::take(&mut self.data.count.phases);
         self.data = sample::build(self.today);
         self.data.profile = profile;
+        self.data.count.phases = phases;
     }
 
+    /// Wipes days, tasks, events and counts. Keeps the store profile and count sections.
     pub fn clear_all(&mut self) {
         let profile = std::mem::take(&mut self.data.profile);
+        let phases = std::mem::take(&mut self.data.count.phases);
         self.data = Data { profile, ..Default::default() };
+        self.data.count.phases = phases;
     }
 
     pub fn set_profile(&mut self, json: &str) -> Result<(), String> {
@@ -169,7 +180,7 @@ impl App {
     pub fn import(&mut self, text: &str, file_name: &str) -> Result<ImportReport, String> {
         let p = io::parse_any(text, file_name, self.today, &self.now)?;
         let report = report_of(&p);
-        if report.entries + report.events + report.todos == 0 {
+        if report.entries + report.events + report.todos + report.counts == 0 {
             let first = report.issues.first().map(|i| format!(" First problem (line {}): {}", i.line, i.reason));
             return Err(format!("Nothing to import.{}", first.unwrap_or_default()));
         }
@@ -182,6 +193,9 @@ impl App {
         }
         for t in p.todos.unwrap_or_default() {
             upsert_by_id(&mut self.data.todos, t, |t| &t.id);
+        }
+        if let Some(c) = p.count {
+            self.data.count.merge_history(c.history);
         }
         if let Some(pr) = p.profile {
             let cur = &mut self.data.profile;
@@ -265,6 +279,41 @@ impl App {
 
     pub fn delete_event(&mut self, id: &str) {
         self.data.events.retain(|e| e.id != id);
+    }
+
+    // ------------------------------------------------------------ cigarette count
+
+    pub fn count_view(&self) -> crate::count::CountView<'_> {
+        self.data.count.view()
+    }
+    pub fn count_start(&mut self) {
+        self.data.count.start(&self.now);
+    }
+    pub fn count_enter(&mut self, value: u32) -> Result<(), String> {
+        self.data.count.enter(value)
+    }
+    pub fn count_back(&mut self) -> Result<(), String> {
+        self.data.count.back()
+    }
+    /// Returns the finished record's id when the last section was completed.
+    pub fn count_done_phase(&mut self, new_id: &str) -> Result<Option<String>, String> {
+        let now = self.now.clone();
+        Ok(self.data.count.done_phase(self.today, &now, new_id)?.map(|r| r.id))
+    }
+    pub fn count_discard(&mut self) {
+        self.data.count.discard()
+    }
+    pub fn count_reopen(&mut self, id: &str) -> Result<(), String> {
+        self.data.count.reopen(id)
+    }
+    pub fn count_delete(&mut self, id: &str) {
+        self.data.count.delete_record(id)
+    }
+    pub fn count_set_phases(&mut self, json: &str) -> Result<(), String> {
+        self.data.count.set_phases(json)
+    }
+    pub fn count_csv(&self, id: &str) -> Option<String> {
+        self.data.count.csv(id)
     }
 
     // ------------------------------------------------------------ to-dos
@@ -351,6 +400,7 @@ fn report_of(p: &Parsed) -> ImportReport {
         entries: p.entries.len(),
         events: p.events.as_ref().map_or(0, Vec::len),
         todos: p.todos.as_ref().map_or(0, Vec::len),
+        counts: p.count.as_ref().map_or(0, |c| c.history.len()),
         issues: p.issues.clone(),
     }
 }
@@ -433,6 +483,27 @@ mod tests {
         a.toggle_todo("todo_new");
         assert!(a.data.todos[0].completed_at.is_some());
         assert_eq!(a.clear_completed(), 2);
+    }
+
+    #[test]
+    fn count_survives_going_live_but_demo_counts_do_not() {
+        let mut a = app();
+        a.load_sample();
+        assert_eq!(a.data.count.history.len(), 2);
+        a.count_start();
+        a.count_enter(50).unwrap();
+        a.upsert_entry("2026-11-30", "200", "Normal", "").unwrap(); // first real count
+        assert!(a.data.count.history.is_empty());
+        assert_eq!(a.data.count.session.as_ref().unwrap().rows[0], vec![50]);
+        // saved & reloaded intact
+        let mut b = app();
+        b.load(&a.save()).unwrap();
+        assert_eq!(b.data.count, a.data.count);
+        // Start fresh keeps edited sections
+        b.count_set_phases(r#"[{"name":"Wall","unit":"packs","mult":1}]"#).unwrap();
+        b.clear_all();
+        assert_eq!(b.data.count.phases[0].name, "Wall");
+        assert!(b.data.count.session.is_none());
     }
 
     #[test]

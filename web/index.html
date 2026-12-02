@@ -143,6 +143,74 @@
       </div>
     </section>
 
+    <!-- ============================== COUNT ============================== -->
+    <section id="view-count" class="view" aria-label="Cigarette count">
+      <div id="count-home" class="stack" style="gap:12px">
+        <div class="card">
+          <div class="card-head">
+            <h2>Cigarette count</h2>
+            <span id="cnt-last-badge" class="badge"></span>
+          </div>
+          <p class="muted small" id="cnt-intro">Walk each section and type one number per row. Tap <b>Done</b> to move to the next section. Progress saves after every row.</p>
+          <div id="cnt-active-box"></div>
+          <button type="button" class="btn primary block" id="btn-cnt-start">Start new count</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Past counts</h2></div>
+          <div id="count-history" class="stack"></div>
+        </div>
+
+        <details class="card" id="phase-details">
+          <summary><h2>Count sections</h2></summary>
+          <p class="muted small">Sections are counted in this order. "Packs per unit" turns cartons into packs (1 carton = 10). Changes apply to the next count.</p>
+          <div id="phase-editor" class="stack"></div>
+          <div class="row">
+            <button type="button" class="btn grow" id="btn-phase-add">+ Add section</button>
+            <button type="button" class="btn primary grow" id="btn-phase-save">Save sections</button>
+          </div>
+        </details>
+      </div>
+
+      <div id="count-run" class="count-run hidden">
+        <header class="count-head">
+          <button type="button" class="icon-btn" id="cnt-pause" aria-label="Pause count">✕</button>
+          <div class="count-head-text">
+            <div id="cnt-label" class="cnt-label"></div>
+            <div id="cnt-progress" class="muted small"></div>
+          </div>
+          <div class="cnt-running"><span id="cnt-running">0</span><small>packs</small></div>
+        </header>
+        <div class="cnt-bar"><i id="cnt-fill"></i></div>
+        <div id="cnt-prev" class="cnt-prev">&nbsp;</div>
+        <div id="cnt-display" class="cnt-display empty" aria-live="polite">0</div>
+        <button type="button" class="btn block cnt-done" id="cnt-done">✓ Done</button>
+        <div class="grid-2 tight">
+          <button type="button" class="btn" id="cnt-back">← Back</button>
+          <button type="button" class="btn" id="cnt-zero">Skip / 0</button>
+        </div>
+        <div class="keypad" id="cnt-keypad">
+          <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+          <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+          <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+          <button type="button" data-k="C" class="key-fn">C</button><button type="button" data-k="0">0</button>
+          <button type="button" data-k="N" class="key-next">Next ✓</button>
+        </div>
+      </div>
+
+      <div id="count-summary" class="stack hidden" style="gap:12px">
+        <div class="card">
+          <div class="card-head"><h2>Count complete 🎉</h2></div>
+          <div id="cnt-summary-body"></div>
+          <div class="grid-2 tight">
+            <button type="button" class="btn" id="btn-cnt-copy">Copy CSV</button>
+            <button type="button" class="btn" id="btn-cnt-share">Share CSV…</button>
+          </div>
+          <button type="button" class="btn primary block" id="btn-cnt-finish">Done</button>
+        </div>
+      </div>
+    </section>
+
     <!-- ============================== LOG ============================== -->
     <section id="view-log" class="view" aria-label="Log">
       <div class="card">
@@ -318,6 +386,9 @@
   <nav class="tabbar" aria-label="Sections">
     <button type="button" class="tab on" data-tab="today">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg><span>Today</span>
+    </button>
+    <button type="button" class="tab" data-tab="count">
+      <svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10" /></svg><span>Count</span><b class="tab-dot hidden" id="tab-dot-count"></b>
     </button>
     <button type="button" class="tab" data-tab="trends">
       <svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 3 3 5-6" /></svg><span>Trends</span>
