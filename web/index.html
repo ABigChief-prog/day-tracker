@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Day Tracker" />
+  <meta name="description" content="Log daily register transactions, spot trends, and plan staffing." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="app.css" />
+  <title>Store Day Tracker</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 3 3 5-6" /></svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title" id="store-title">Store Day Tracker</div>
+          <div class="brand-sub" id="store-sub">Daily transactions &amp; staffing</div>
+        </div>
+      </div>
+      <span id="mode-badge" class="pill"></span>
+    </div>
+  </header>
+
+  <div id="sample-banner" class="banner hidden">
+    <strong>Demo data.</strong> Explore every screen, then go to <b>More → Start fresh</b> (or just save your first real count) to begin your own log.
+  </div>
+
+  <main id="main">
+    <!-- ============================== TODAY ============================== -->
+    <section id="view-today" class="view active" aria-label="Today">
+      <div id="missing-card"></div>
+
+      <form id="entry-form" class="card" autocomplete="off" novalidate>
+        <div class="card-head">
+          <h2>Close-of-day count</h2>
+          <button type="button" class="chip" id="btn-yesterday">Yesterday</button>
+        </div>
+
+        <div class="date-row">
+          <button type="button" class="icon-btn" id="btn-prev-day" aria-label="Previous day">‹</button>
+          <input id="entry-date" type="date" required aria-label="Closeout date" />
+          <button type="button" class="icon-btn" id="btn-next-day" aria-label="Next day">›</button>
+        </div>
+        <div class="date-meta">
+          <span id="entry-weekday" class="accent">—</span>
+          <span id="entry-existing" class="muted"></span>
+        </div>
+
+        <div id="entry-events"></div>
+
+        <label class="field">
+          <span class="label">Completed transactions</span>
+          <input id="entry-count" class="big-input" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" placeholder="e.g. 245" />
+        </label>
+
+        <div class="field">
+          <span class="label">Status</span>
+          <div class="seg" id="status-seg" role="radiogroup" aria-label="Status">
+            <button type="button" role="radio" data-status="Normal" class="seg-btn on">Normal</button>
+            <button type="button" role="radio" data-status="Weather / Event" class="seg-btn">Weather / Event</button>
+            <button type="button" role="radio" data-status="Holiday / Payday" class="seg-btn">Holiday / Payday</button>
+            <button type="button" role="radio" data-status="Flagged / Incomplete Closeout" class="seg-btn">Flagged / Incomplete</button>
+          </div>
+          <span class="hint">Only <b>Normal</b> days feed averages, trends and staffing.</span>
+        </div>
+
+        <label class="field">
+          <span class="label">Day note (optional)</span>
+          <input id="entry-note" type="text" maxlength="240" placeholder="Weather, deliveries, register quirks…" />
+        </label>
+
+        <button type="submit" class="btn primary block" id="btn-save-entry">Save count</button>
+      </form>
+
+      <div class="grid-2" id="quick-stats"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Next 7 days: staffing outlook</h2>
+        </div>
+        <p class="muted small">Forecast = average of the last 4 normal days with the same weekday.</p>
+        <div id="outlook-list" class="stack"></div>
+      </div>
+
+      <div class="card" id="due-card">
+        <div class="card-head">
+          <h2>Due tasks</h2>
+          <button type="button" class="chip" data-goto="tasks">All tasks</button>
+        </div>
+        <div id="due-list" class="stack"></div>
+      </div>
+    </section>
+
+    <!-- ============================== TRENDS ============================== -->
+    <section id="view-trends" class="view" aria-label="Trends">
+      <div class="grid-2" id="summary-cards"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Daily transactions</h2>
+          <select id="weekday-focus" aria-label="Weekday focus">
+            <option value="ALL">All days</option>
+            <option value="1">Mondays</option>
+            <option value="2">Tuesdays</option>
+            <option value="3">Wednesdays</option>
+            <option value="4">Thursdays</option>
+            <option value="5">Fridays</option>
+            <option value="6">Saturdays</option>
+            <option value="0">Sundays</option>
+          </select>
+        </div>
+        <div class="legend">
+          <span><i class="dot sky"></i>Normal</span>
+          <span><i class="dot amber"></i>Flagged / event</span>
+          <span><i class="line green"></i>7-day clean avg</span>
+        </div>
+        <div id="chart" class="chart-wrap"></div>
+        <p class="muted small">Tap a point for details. Swipe sideways for older days.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Weekday staffing priority</h2>
+        </div>
+        <p class="muted small">Ranks weekdays by normal-day volume. Put your strongest people on A-Team days.</p>
+        <div id="weekday-list" class="stack"></div>
+      </div>
+
+      <div class="card" id="outlier-card">
+        <div class="card-head"><h2>Check these days</h2></div>
+        <p class="muted small">Recent "Normal" days that are 35%+ off their weekday average. If the closeout was incomplete, flag it so it doesn't skew your averages.</p>
+        <div id="outlier-list" class="stack"></div>
+      </div>
+    </section>
+
+    <!-- ============================== LOG ============================== -->
+    <section id="view-log" class="view" aria-label="Log">
+      <div class="card">
+        <div class="log-controls">
+          <input id="log-search" type="search" placeholder="Search date, day, note, vendor…" aria-label="Search log" />
+          <div class="row">
+            <select id="log-status" aria-label="Filter by status">
+              <option value="ALL">All statuses</option>
+              <option value="Normal">Normal</option>
+              <option value="Weather / Event">Weather / Event</option>
+              <option value="Holiday / Payday">Holiday / Payday</option>
+              <option value="Flagged / Incomplete Closeout">Flagged / Incomplete</option>
+            </select>
+            <button type="button" class="btn" id="btn-sort">Newest first</button>
+          </div>
+        </div>
+        <div id="log-count" class="muted small"></div>
+      </div>
+
+      <details class="card">
+        <summary><h2>Bulk catch-up / paste</h2></summary>
+        <p class="muted small">One day per line: <code>date, count, status, note</code>. Dates like <code>2026-10-05</code> or <code>10/5</code>. Rows copied from Excel work too. Matching dates are updated.</p>
+        <textarea id="bulk-input" rows="5" placeholder="10/5, 198, Normal, Monday shift&#10;10/6, 212&#10;10/7, 154, weather, Rainy day"></textarea>
+        <button type="button" class="btn primary block" id="btn-bulk">Add / update lines</button>
+        <div id="bulk-issues"></div>
+      </details>
+
+      <div id="log-list" class="stack"></div>
+    </section>
+
+    <!-- ============================== TASKS ============================== -->
+    <section id="view-tasks" class="view" aria-label="Tasks">
+      <form id="todo-form" class="card" autocomplete="off">
+        <div class="card-head">
+          <h2 id="todo-form-title">Add task</h2>
+          <div class="badges" id="todo-badges"></div>
+        </div>
+        <label class="field">
+          <span class="label">Task</span>
+          <input id="todo-title" type="text" maxlength="160" placeholder="Confirm Friday delivery window…" />
+        </label>
+        <div class="grid-3">
+          <label class="field">
+            <span class="label">Due</span>
+            <input id="todo-due" type="date" />
+          </label>
+          <label class="field">
+            <span class="label">Priority</span>
+            <select id="todo-priority">
+              <option>Low</option>
+              <option selected>Normal</option>
+              <option>High</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="label">Tag</span>
+            <select id="todo-tag">
+              <option>General</option>
+              <option>Staffing</option>
+              <option>Vendor</option>
+              <option>Inventory</option>
+              <option>Admin</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <button type="button" class="btn hidden" id="btn-todo-cancel">Cancel</button>
+          <button type="submit" class="btn primary grow" id="btn-todo-submit">Add task</button>
+        </div>
+      </form>
+
+      <div class="card">
+        <div class="row wrap">
+          <div class="seg compact" id="todo-filter">
+            <button type="button" class="seg-btn on" data-filter="ALL">All</button>
+            <button type="button" class="seg-btn" data-filter="ACTIVE">Active</button>
+            <button type="button" class="seg-btn" data-filter="COMPLETED">Done</button>
+          </div>
+          <select id="todo-sort" aria-label="Sort tasks">
+            <option value="SMART">Due &amp; priority</option>
+            <option value="DUE_ASC">Due date</option>
+            <option value="PRIORITY_DESC">Priority</option>
+            <option value="NEWEST">Newest</option>
+          </select>
+          <button type="button" class="btn subtle" id="btn-clear-done">Clear done</button>
+        </div>
+      </div>
+      <div id="todo-list" class="stack"></div>
+    </section>
+
+    <!-- ============================== MORE ============================== -->
+    <section id="view-more" class="view" aria-label="More">
+      <form id="profile-form" class="card" autocomplete="off">
+        <div class="card-head"><h2>Store profile</h2></div>
+        <p class="muted small">Shown in the header and saved inside backups, so your regional manager can tell stores apart.</p>
+        <div class="grid-2 tight">
+          <label class="field"><span class="label">Store name</span><input id="pf-store-name" maxlength="80" /></label>
+          <label class="field"><span class="label">Store #</span><input id="pf-store-number" maxlength="30" /></label>
+          <label class="field"><span class="label">Manager</span><input id="pf-manager" maxlength="80" /></label>
+          <label class="field"><span class="label">Region / district</span><input id="pf-region" maxlength="80" /></label>
+        </div>
+        <button type="submit" class="btn primary block">Save profile</button>
+      </form>
+
+      <div class="card">
+        <div class="card-head"><h2>Backup &amp; share</h2></div>
+        <p class="muted small">Your data lives only on this phone. Back it up regularly, or send it to your RM.</p>
+        <div class="grid-2 tight">
+          <button type="button" class="btn primary" id="btn-share">Share backup…</button>
+          <button type="button" class="btn" id="btn-export-json">Save JSON</button>
+          <button type="button" class="btn" id="btn-export-csv">Save CSV (Excel)</button>
+          <label class="btn" for="import-file">Import file…</label>
+        </div>
+        <input id="import-file" type="file" accept=".csv,.json,.txt,application/json,text/csv,text/plain" class="hidden" />
+        <div id="import-issues"></div>
+        <p class="muted small" id="storage-status"></p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 id="event-form-title">Repeating events &amp; reminders</h2>
+        </div>
+        <p class="muted small">Weekly deliveries, reviews, or one-off reminders. They show on matching days, in the outlook, and in the log.</p>
+        <div id="event-list" class="stack"></div>
+        <details id="event-details">
+          <summary class="btn block">+ Add event</summary>
+          <form id="event-form" autocomplete="off">
+            <label class="field"><span class="label">Title</span><input id="ev-title" maxlength="120" placeholder="Weekly vendor delivery" /></label>
+            <label class="field"><span class="label">Vendor (optional)</span><input id="ev-vendor" maxlength="100" /></label>
+            <div class="field">
+              <span class="label">Repeats</span>
+              <div class="seg compact" id="ev-mode">
+                <button type="button" class="seg-btn on" data-mode="weekly">Weekly</button>
+                <button type="button" class="seg-btn" data-mode="oneoff">One date</button>
+              </div>
+            </div>
+            <div class="field" id="ev-weekdays-wrap">
+              <span class="label">On</span>
+              <div class="day-picks" id="ev-weekdays"></div>
+            </div>
+            <label class="field hidden" id="ev-date-wrap"><span class="label">Date</span><input id="ev-date" type="date" /></label>
+            <label class="field" id="ev-start-wrap"><span class="label">Starting (optional)</span><input id="ev-start" type="date" /></label>
+            <label class="field"><span class="label">Notes</span><input id="ev-notes" maxlength="200" /></label>
+            <div class="row">
+              <button type="button" class="btn" id="btn-ev-cancel">Cancel</button>
+              <button type="submit" class="btn primary grow" id="btn-ev-save">Save event</button>
+            </div>
+          </form>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Install on your phone</h2></div>
+        <ul class="howto">
+          <li><b>iPhone (Safari):</b> tap <b>Share</b> → <b>Add to Home Screen</b>.</li>
+          <li><b>Android (Chrome):</b> tap <b>⋮</b> → <b>Install app</b> / <b>Add to Home screen</b>.</li>
+        </ul>
+        <button type="button" class="btn block hidden" id="btn-install">Install app</button>
+        <p class="muted small">After installing, it opens full-screen and works offline.</p>
+      </div>
+
+      <div class="card danger-zone">
+        <div class="card-head"><h2>Data</h2></div>
+        <div class="grid-2 tight">
+          <button type="button" class="btn" id="btn-load-sample">Load demo data</button>
+          <button type="button" class="btn danger" id="btn-clear">Start fresh</button>
+        </div>
+        <p class="muted small" id="about-line"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Sections">
+    <button type="button" class="tab on" data-tab="today">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg><span>Today</span>
+    </button>
+    <button type="button" class="tab" data-tab="trends">
+      <svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 3 3 5-6" /></svg><span>Trends</span>
+    </button>
+    <button type="button" class="tab" data-tab="log">
+      <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg><span>Log</span>
+    </button>
+    <button type="button" class="tab" data-tab="tasks">
+      <svg viewBox="0 0 24 24"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 01-2 2H6a2 2 0 01-2-2V5a2 2 0 012-2h9" /></svg><span>Tasks</span><b class="tab-badge hidden" id="tab-badge-tasks"></b>
+    </button>
+    <button type="button" class="tab" data-tab="more">
+      <svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg><span>More</span>
+    </button>
+  </nav>
+
+  <div id="confirm-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-msg">
+    <div class="sheet">
+      <p id="confirm-msg"></p>
+      <div class="row">
+        <button type="button" class="btn grow" id="confirm-cancel">Cancel</button>
+        <button type="button" class="btn primary grow" id="confirm-ok">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="tooltip" class="tooltip hidden"></div>
+  <div id="boot-error" class="boot-error hidden"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
