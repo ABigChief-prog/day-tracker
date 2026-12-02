@@ -214,6 +214,39 @@ details[open].card > summary h2::after { content: " ▴"; }
 .toast.danger { background: #3b0a14; border-color: rgba(251, 113, 133, .5); color: #fecdd3; }
 .toast button { background: none; border: 0; color: var(--sky); font-weight: 800; cursor: pointer; padding: 4px 2px; white-space: nowrap; }
 
+/* ---------- cigarette count ---------- */
+.tabbar { grid-template-columns: repeat(6, 1fr); }
+.tab span { font-size: 10.5px; }
+.tab-dot { position: absolute; top: 9px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--amber); }
+body.counting .topbar, body.counting .tabbar, body.counting .banner { display: none !important; }
+body.counting { padding-bottom: 0; }
+body.counting main { padding-top: calc(8px + var(--safe-t)); }
+.count-run { display: flex; flex-direction: column; gap: 10px; min-height: calc(100dvh - 24px - var(--safe-t) - var(--safe-b)); padding-bottom: var(--safe-b); }
+.count-head { display: flex; align-items: center; gap: 10px; }
+.count-head-text { flex: 1; min-width: 0; }
+.cnt-label { font-size: 19px; font-weight: 850; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cnt-running { text-align: right; font-weight: 850; font-size: 18px; font-variant-numeric: tabular-nums; color: var(--green); line-height: 1.1; }
+.cnt-running small { display: block; font-size: 10.5px; color: var(--muted); font-weight: 700; }
+.cnt-bar { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.cnt-bar > i { display: block; height: 100%; background: var(--sky); transition: width .2s; }
+.cnt-prev { text-align: center; font-size: 13px; color: var(--muted); min-height: 18px; font-variant-numeric: tabular-nums; }
+.cnt-display { text-align: center; font-size: 64px; font-weight: 850; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; padding: 6px 12px; border-radius: 18px; background: var(--bg); border: 2px solid var(--sky); line-height: 1.15; }
+.cnt-display.empty { color: var(--faint); border-color: var(--line-2); }
+.cnt-display.prefilled { border-color: var(--amber); color: #fde68a; }
+.cnt-done { background: rgba(52, 211, 153, .14); color: #a7f3d0; border-color: rgba(52, 211, 153, .45); min-height: 50px; font-size: 15px; }
+.cnt-done.last { background: var(--green); color: #022c22; border-color: transparent; }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; flex: 1; min-height: 260px; }
+.keypad button { border: 1px solid var(--line-2); background: #1e293b; border-radius: 14px; font-size: 28px; font-weight: 750; cursor: pointer; min-height: 58px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.keypad button:active { background: #334155; transform: scale(.97); }
+.keypad .key-fn { color: var(--rose); }
+.keypad .key-next { background: var(--sky); color: var(--sky-ink); font-size: 19px; font-weight: 850; border-color: transparent; }
+.sec-line { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; padding: 3px 0; border-bottom: 1px dashed var(--line); font-variant-numeric: tabular-nums; }
+.sec-line:last-child { border-bottom: 0; }
+.sec-line.grand { font-weight: 850; font-size: 16px; border-top: 1px solid var(--line-2); border-bottom: 0; padding-top: 8px; margin-top: 4px; }
+.phase-row { display: grid; grid-template-columns: 1fr 78px 58px; gap: 6px; align-items: end; border: 1px solid var(--line); border-radius: 12px; padding: 8px; background: var(--panel-2); }
+.phase-row .field .label { font-size: 10px; }
+.phase-row input { min-height: 40px; padding: 8px 9px; }
+.phase-actions { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; }
 .btn.danger-solid { background: #e11d48; color: #fff; border-color: transparent; font-weight: 800; }
 .sheet-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(2, 6, 23, .72); display: flex; align-items: flex-end; justify-content: center; padding: 12px 12px calc(12px + var(--safe-b)); }
 .sheet { width: 100%; max-width: 480px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 -10px 40px rgba(0, 0, 0, .5); animation: rise .16s ease-out; }

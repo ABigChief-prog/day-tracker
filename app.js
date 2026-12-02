@@ -27,7 +27,14 @@ const ui = {
   eventMode: 'weekly',
   eventDays: new Set([5]),
   installPrompt: null,
+  // cigarette count
+  cntScreen: 'home', // 'home' | 'run' | 'summary'
+  cntBuffer: '',
+  cntPrefilled: false,
+  cntSummaryId: null,
+  phaseDraft: null,
 };
+const CNT_MAX_DIGITS = 5;
 
 // ------------------------------------------------------------------ helpers
 const $ = (id) => document.getElementById(id);
@@ -76,7 +83,10 @@ function persist() {
   }
 }
 
-/** Run a data change: stamp the clock, apply, save, redraw. Errors from Rust show as a toast. */
+/**
+ * Run a data change: stamp the clock, apply, save, redraw. Errors from Rust show as a toast.
+ * Returns undefined ONLY on failure; actions that return nothing yield true on success.
+ */
 function mutate(fn) {
   tick();
   let result;
@@ -88,7 +98,7 @@ function mutate(fn) {
   }
   persist();
   renderAll();
-  return result;
+  return result === undefined ? true : result;
 }
 
 let toastTimer;
@@ -167,7 +177,221 @@ function renderAll() {
   renderTrends();
   renderLog();
   renderTasks();
+  renderCount();
   renderMore();
+}
+
+// ---------- Cigarette count
+const plural = (n, w) => `${fmtNum(n)} ${w}${n === 1 ? '' : 's'}`;
+
+function recordHtml(r, { actions = true, canReopen = false } = {}) {
+  const deltaBadge =
+    r.delta == null ? '' : `<span class="badge ${r.delta > 0 ? 'green' : r.delta < 0 ? 'rose' : ''}">${r.delta > 0 ? '+' : ''}${fmtNum(r.delta)} vs prior</span>`;
+  const lines = r.sections
+    .map((s) => {
+      const what = s.mult > 1 ? `${fmtNum(s.raw)} ${esc(s.unit)} × ${s.mult}` : plural(s.rows, 'row');
+      return `<div class="sec-line"><span>${esc(s.name)} <span class="muted">· ${what}</span></span><b>${fmtNum(s.packs)}</b></div>`;
+    })
+    .join('');
+  return `<div class="item"><div class="item-main">
+    <div class="item-top"><span class="item-title">${esc(r.weekday)} <span class="muted small num">${esc(r.date)}</span></span><span class="item-count">${fmtNum(r.totalPacks)}</span></div>
+    <div class="badges" style="justify-content:flex-start"><span class="badge sky">packs</span>${deltaBadge}</div>
+    <div>${lines}<div class="sec-line grand"><span>GRAND TOTAL (packs)</span><span>${fmtNum(r.totalPacks)}</span></div></div>
+    ${
+      actions
+        ? `<div class="item-actions" style="flex-wrap:wrap">
+        <button type="button" class="btn sm" data-cnt-copy="${esc(r.id)}">Copy CSV</button>
+        <button type="button" class="btn sm" data-cnt-share="${esc(r.id)}">Share</button>
+        ${canReopen ? `<button type="button" class="btn sm" data-cnt-reopen="${esc(r.id)}">Reopen</button>` : ''}
+        <button type="button" class="btn sm danger" data-cnt-del="${esc(r.id)}">Delete</button>
+      </div>`
+        : ''
+    }
+  </div></div>`;
+}
+
+function setCountScreen(s) {
+  ui.cntScreen = s;
+  $('count-home').classList.toggle('hidden', s !== 'home');
+  $('count-run').classList.toggle('hidden', s !== 'run');
+  $('count-summary').classList.toggle('hidden', s !== 'summary');
+  document.body.classList.toggle('counting', s === 'run' && ui.tab === 'count');
+}
+
+function renderCount() {
+  const v = J(t.count_view());
+  const a = v.active;
+  $('tab-dot-count').classList.toggle('hidden', !a);
+  if (ui.cntScreen === 'run' && !a) setCountScreen('home');
+
+  // Home
+  const last = v.history[0];
+  $('cnt-last-badge').textContent = last ? `Last: ${fmtDate(last.date)}` : '';
+  $('cnt-last-badge').classList.toggle('hidden', !last);
+  $('cnt-active-box').innerHTML = a
+    ? `<div class="events-box" style="border-color:rgba(251,191,36,.4);background:rgba(120,53,15,.18)">
+        <div class="evt" style="color:#fde68a"><b style="color:#fde68a">Count in progress</b> · ${esc(a.phaseName)}, ${plural(a.rowsInPhase, 'row')} · ${fmtNum(a.runningPacks)} packs so far</div>
+        <div class="item-actions"><button type="button" class="btn sm danger" id="btn-cnt-discard">Discard it</button></div>
+      </div>`
+    : '';
+  $('btn-cnt-start').textContent = a ? 'Resume count' : 'Start new count';
+  $('btn-cnt-discard')?.addEventListener('click', async () => {
+    if (await ask('Discard the count in progress? Rows entered so far will be lost.', { ok: 'Discard', danger: true }))
+      cmut(() => t.count_discard());
+  });
+  $('count-history').innerHTML = v.history.length
+    ? v.history.map((r, i) => recordHtml(r, { canReopen: i === 0 && !a })).join('')
+    : '<div class="empty">No counts yet. Tap <b>Start new count</b> when you walk the racks.</div>';
+
+  // Section editor (keep unsaved edits while the panel is open)
+  if (!ui.phaseDraft || !$('phase-details').open) ui.phaseDraft = v.phases.map((p) => ({ ...p }));
+  renderPhaseEditor();
+
+  // Running count
+  if (a) {
+    $('cnt-label').textContent = a.label;
+    const per = a.mult > 1 ? ` · 1 ${a.unit.replace(/s$/, '')} = ${a.mult} packs` : '';
+    $('cnt-progress').textContent = `Section ${a.phase + 1} of ${a.phaseCount} · ${plural(a.rowsInPhase, 'row')} · ${fmtNum(a.phaseRaw)} ${a.unit}${per}`;
+    $('cnt-fill').style.width = `${((a.phase + Math.min(a.rowsInPhase, 20) / 21) / a.phaseCount) * 100}%`;
+    $('cnt-running').textContent = fmtNum(a.runningPacks);
+    $('cnt-prev').textContent = a.prev ? `Previous (${a.prev[0]}): ${fmtNum(a.prev[1])}` : ' ';
+    $('cnt-done').textContent = a.isLast ? `✓ Finish: done with ${a.phaseName}` : `✓ Done with ${a.phaseName}`;
+    $('cnt-done').classList.toggle('last', a.isLast);
+    $('cnt-back').disabled = !a.canBack;
+    // Show the saved value when revisiting a row; typing replaces it.
+    ui.cntBuffer = a.current != null ? String(a.current) : '';
+    ui.cntPrefilled = a.current != null;
+    renderCntDisplay();
+  }
+
+  // Summary of the just-finished count
+  if (ui.cntScreen === 'summary') {
+    const r = v.history.find((x) => x.id === ui.cntSummaryId);
+    if (!r) setCountScreen('home');
+    else $('cnt-summary-body').innerHTML = recordHtml(r, { actions: false });
+  }
+}
+
+function renderPhaseEditor() {
+  const list = ui.phaseDraft;
+  $('phase-editor').innerHTML = list
+    .map(
+      (p, i) => `<div class="phase-row">
+        <label class="field"><span class="label">${i + 1}. Section</span><input data-ph="${i}" data-f="name" maxlength="40" value="${esc(p.name)}" /></label>
+        <label class="field"><span class="label">Count in</span><input data-ph="${i}" data-f="unit" maxlength="20" value="${esc(p.unit)}" /></label>
+        <label class="field"><span class="label">Packs/unit</span><input data-ph="${i}" data-f="mult" inputmode="numeric" value="${p.mult}" /></label>
+        <div class="phase-actions">
+          <button type="button" class="btn sm" data-ph-move="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="btn sm" data-ph-move="${i}:1" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>
+          <button type="button" class="btn sm danger" data-ph-del="${i}" ${list.length === 1 ? 'disabled' : ''}>Remove</button>
+        </div>
+      </div>`
+    )
+    .join('');
+}
+
+function renderCntDisplay() {
+  const d = $('cnt-display');
+  d.textContent = ui.cntBuffer === '' ? '0' : Number(ui.cntBuffer).toLocaleString();
+  d.classList.toggle('empty', ui.cntBuffer === '');
+  d.classList.toggle('prefilled', ui.cntPrefilled && ui.cntBuffer !== '');
+}
+
+/** Count changes: save + redraw only the count (fast while tapping through rows). */
+function cmut(fn) {
+  tick();
+  let r;
+  try {
+    r = fn();
+  } catch (e) {
+    toast(e?.message || String(e), 'warning');
+    return undefined;
+  }
+  persist();
+  renderCount();
+  return r === undefined ? true : r;
+}
+
+function cntKey(k) {
+  if (k === 'C') {
+    ui.cntBuffer = '';
+    ui.cntPrefilled = false;
+  } else if (k === 'B') {
+    ui.cntPrefilled = false;
+    ui.cntBuffer = ui.cntBuffer.slice(0, -1);
+  } else if (k === 'N') {
+    return cntSubmit();
+  } else {
+    if (ui.cntPrefilled) {
+      ui.cntBuffer = '';
+      ui.cntPrefilled = false;
+    }
+    if (ui.cntBuffer.length >= CNT_MAX_DIGITS) return;
+    if (ui.cntBuffer === '0') ui.cntBuffer = '';
+    ui.cntBuffer += k;
+  }
+  renderCntDisplay();
+}
+
+function cntSubmit() {
+  if (ui.cntBuffer === '') {
+    toast('Type a number, or tap Skip / 0 for an empty spot.', 'info');
+    return;
+  }
+  cmut(() => t.count_enter(Number(ui.cntBuffer)));
+}
+
+function cntDonePhase() {
+  // A typed-but-not-entered number is almost always meant to count: save it first.
+  if (ui.cntBuffer !== '' && !ui.cntPrefilled) {
+    if (cmut(() => t.count_enter(Number(ui.cntBuffer))) === undefined) return;
+  }
+  const finishedId = cmut(() => t.count_done_phase(newId('count')));
+  if (finishedId) {
+    ui.cntSummaryId = finishedId;
+    setCountScreen('summary');
+    renderCount();
+    navigator.vibrate?.(40);
+  }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {}
+    ta.remove();
+    return ok;
+  }
+}
+
+async function cntCopy(id) {
+  const ok = await copyText(t.count_csv(id));
+  toast(ok ? 'Copied. Paste into your spreadsheet.' : 'Copy failed. Use Share instead.', ok ? 'success' : 'warning');
+}
+
+async function cntShare(id) {
+  const rec = J(t.count_view()).history.find((r) => r.id === id);
+  const name = `cig-count-${rec?.date || todayIso()}.csv`;
+  const csv = t.count_csv(id);
+  const file = new File([csv], name, { type: 'text/csv' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Cigarette count' });
+      return;
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+  }
+  download(name, '﻿' + csv, 'text/csv');
 }
 
 function renderHeader() {
@@ -593,6 +817,7 @@ function go(tab) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${tab}`));
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
   $('tooltip').classList.add('hidden');
+  document.body.classList.toggle('counting', tab === 'count' && ui.cntScreen === 'run');
   window.scrollTo({ top: 0 });
   if (tab === 'trends') renderChart(); // width depends on the now-visible container
   history.replaceState(null, '', `#${tab}`);
@@ -669,6 +894,96 @@ function bind() {
     } else if (d.i !== undefined) {
       showTooltip(Number(d.i), e);
     }
+  });
+
+  // Cigarette count
+  $('btn-cnt-start').addEventListener('click', () => {
+    cmut(() => t.count_start());
+    setCountScreen('run');
+    renderCount();
+  });
+  $('cnt-pause').addEventListener('click', () => {
+    setCountScreen('home');
+    toast('Count paused. Tap Resume count to continue.', 'info');
+  });
+  // pointerdown = instant response on phones (no 300ms click delay, no double-fire)
+  $('cnt-keypad').addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('button[data-k]');
+    if (!b) return;
+    e.preventDefault();
+    cntKey(b.dataset.k);
+  });
+  const fast = (id, fn) =>
+    $(id).addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!$(id).disabled) fn();
+    });
+  fast('cnt-zero', () => cmut(() => t.count_enter(0)));
+  fast('cnt-back', () => cmut(() => t.count_back()));
+  $('cnt-done').addEventListener('click', cntDonePhase);
+  $('btn-cnt-copy').addEventListener('click', () => cntCopy(ui.cntSummaryId));
+  $('btn-cnt-share').addEventListener('click', () => cntShare(ui.cntSummaryId));
+  $('btn-cnt-finish').addEventListener('click', () => {
+    setCountScreen('home');
+    renderAll();
+  });
+  $('count-history').addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.cntCopy) cntCopy(d.cntCopy);
+    else if (d.cntShare) cntShare(d.cntShare);
+    else if (d.cntReopen) {
+      if (await ask('Reopen this count to add or fix rows? It continues from the last section.', { ok: 'Reopen' })) {
+        if (cmut(() => t.count_reopen(d.cntReopen)) !== undefined) {
+          setCountScreen('run');
+          renderCount();
+        }
+      }
+    } else if (d.cntDel) {
+      if (await ask('Delete this count from history?', { ok: 'Delete', danger: true })) cmut(() => t.count_delete(d.cntDel));
+    }
+  });
+  // Section editor
+  $('phase-editor').addEventListener('input', (e) => {
+    const i = e.target.dataset.ph;
+    if (i === undefined) return;
+    ui.phaseDraft[Number(i)][e.target.dataset.f] = e.target.value;
+  });
+  $('phase-editor').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.phMove) {
+      const [i, dir] = b.dataset.phMove.split(':').map(Number);
+      const l = ui.phaseDraft;
+      [l[i], l[i + dir]] = [l[i + dir], l[i]];
+    } else if (b.dataset.phDel !== undefined) {
+      ui.phaseDraft.splice(Number(b.dataset.phDel), 1);
+    }
+    renderPhaseEditor();
+  });
+  $('btn-phase-add').addEventListener('click', () => {
+    ui.phaseDraft.push({ name: '', unit: 'packs', mult: 1 });
+    renderPhaseEditor();
+    $('phase-editor').querySelector(`[data-ph="${ui.phaseDraft.length - 1}"][data-f="name"]`)?.focus();
+  });
+  $('btn-phase-save').addEventListener('click', () => {
+    const draft = ui.phaseDraft.map((p) => ({ ...p, mult: Number(p.mult) }));
+    if (cmut(() => t.count_set_phases(JSON.stringify(draft))) === undefined) return;
+    $('phase-details').open = false;
+    ui.phaseDraft = null;
+    renderCount();
+    toast('Sections saved. They apply to your next count.', 'success');
+  });
+  // Hardware / Bluetooth keyboard while counting
+  document.addEventListener('keydown', (e) => {
+    if (ui.tab !== 'count' || ui.cntScreen !== 'run' || e.target.closest?.('input,textarea,select')) return;
+    if (e.key >= '0' && e.key <= '9') cntKey(e.key);
+    else if (e.key === 'Backspace') cntKey('B');
+    else if (e.key === 'Enter') cntKey('N');
+    else if (e.key === 'Escape') cntKey('C');
+    else return;
+    e.preventDefault();
   });
 
   // Today: entry form
@@ -856,7 +1171,7 @@ function bind() {
       if (!report) return;
       showIssues('import-issues', report);
       toast(
-        `Imported ${report.entries} days${report.events ? `, ${report.events} events` : ''}${report.todos ? `, ${report.todos} tasks` : ''}.`,
+        `Imported ${report.entries} days${report.events ? `, ${report.events} events` : ''}${report.todos ? `, ${report.todos} tasks` : ''}${report.counts ? `, ${report.counts} cig counts` : ''}.`,
         report.issues.length ? 'warning' : 'success'
       );
     }
@@ -869,8 +1184,9 @@ function bind() {
     toast('Demo data loaded.', 'info');
   });
   $('btn-clear').addEventListener('click', async () => {
-    if (!t.is_sample() && !(await ask('Delete ALL days, tasks and repeating events on this phone? Your store profile is kept. This cannot be undone, so share a backup first if unsure.', { ok: 'Delete everything', danger: true }))) return;
+    if (!t.is_sample() && !(await ask('Delete ALL days, tasks, repeating events and cigarette counts on this phone? Your store profile and count sections are kept. This cannot be undone, so share a backup first if unsure.', { ok: 'Delete everything', danger: true }))) return;
     mutate(() => t.clear_all());
+    setCountScreen('home');
     $('entry-date').value = shiftIso(todayIso(), -1);
     loadEntryIntoForm();
     resetTodoForm();
@@ -994,7 +1310,7 @@ async function boot() {
   renderAll();
   loadEntryIntoForm();
   const start = location.hash.slice(1);
-  go(['today', 'trends', 'log', 'tasks', 'more'].includes(start) ? start : 'today');
+  go(['today', 'count', 'trends', 'log', 'tasks', 'more'].includes(start) ? start : 'today');
   if (note) toast(note, 'info');
 
   requestPersistence();
