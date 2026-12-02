@@ -231,6 +231,19 @@ details[open].card > summary h2::after { content: " ▴"; }
 .wk > .lean { opacity: .65; }
 .store-more { display: none; flex-direction: column; gap: 6px; margin-top: 6px; }
 .store-card.open .store-more { display: flex; }
+/* DM (regional/district manager): view-only, Region + More only */
+body.rm .tab:not([data-tab="region"]):not([data-tab="more"]),
+body.rm .store-only { display: none !important; }
+.spark { display: block; width: 100%; height: 54px; margin-top: 6px; }
+/* Staff */
+.chk-row { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--panel-2); border-radius: 13px; padding: 10px 12px; cursor: pointer; }
+.chk-row.done { border-color: rgba(52, 211, 153, .4); background: rgba(6, 78, 59, .2); }
+.chk-row .item-main { gap: 1px; }
+.chk-shift { font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: 6px 2px 0; }
+.who-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.who-picks button { min-height: 38px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--bg); font-weight: 700; cursor: pointer; }
+.duty-row { display: grid; grid-template-columns: 1fr 110px auto; gap: 6px; align-items: center; }
+.duty-row input, .duty-row select { min-height: 40px; padding: 8px 9px; }
 .link-box { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; background: var(--bg); border: 1px solid var(--line-2); border-radius: 12px; padding: 10px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; color: #bae6fd; }
 #add-store-details > summary { list-style: none; }
 #add-store-details[open] > summary { background: #1e293b; color: var(--text); border-color: var(--line-2); }
