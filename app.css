@@ -231,6 +231,9 @@ details[open].card > summary h2::after { content: " ▴"; }
 .wk > .lean { opacity: .65; }
 .store-more { display: none; flex-direction: column; gap: 6px; margin-top: 6px; }
 .store-card.open .store-more { display: flex; }
+.link-box { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; background: var(--bg); border: 1px solid var(--line-2); border-radius: 12px; padding: 10px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; color: #bae6fd; }
+#add-store-details > summary { list-style: none; }
+#add-store-details[open] > summary { background: #1e293b; color: var(--text); border-color: var(--line-2); }
 .tab span { font-size: 10.5px; }
 .tab-dot { position: absolute; top: 9px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--amber); }
 body.counting .topbar, body.counting .tabbar, body.counting .banner { display: none !important; }

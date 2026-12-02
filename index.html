@@ -161,6 +161,17 @@
           </select>
         </div>
       </div>
+      <details class="card" id="add-store-details">
+        <summary class="btn primary block">+ Add a store</summary>
+        <form id="add-store-form" class="stack" autocomplete="off" style="margin-top:10px">
+          <p class="muted small">Creates a sync link for the store. Send it to the store manager; tapping it connects their phone to your region.</p>
+          <div class="grid-2 tight">
+            <label class="field"><span class="label">Store name</span><input id="as-name" maxlength="60" placeholder="Main St" /></label>
+            <label class="field"><span class="label">Store #</span><input id="as-number" maxlength="30" inputmode="numeric" placeholder="4473" /></label>
+          </div>
+          <button type="submit" class="btn primary block" id="btn-as-submit">Create store link</button>
+        </form>
+      </details>
       <div id="region-stores" class="stack"></div>
     </section>
 
@@ -454,6 +465,19 @@
         <button type="button" class="btn grow" id="confirm-cancel">Cancel</button>
         <button type="button" class="btn primary grow" id="confirm-ok">Continue</button>
       </div>
+    </div>
+  </div>
+
+  <div id="link-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="link-title">
+    <div class="sheet">
+      <p id="link-title"></p>
+      <div class="muted small">Send this link to the store manager. It's shown only now, so share it before closing. Anyone with the link can sync as this store.</div>
+      <div class="link-box" id="link-url"></div>
+      <div class="grid-2 tight">
+        <button type="button" class="btn primary" id="btn-link-share">Share…</button>
+        <button type="button" class="btn" id="btn-link-copy">Copy link</button>
+      </div>
+      <button type="button" class="btn block" id="btn-link-done">Done</button>
     </div>
   </div>
 

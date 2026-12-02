@@ -605,10 +605,15 @@ function renderRegion() {
           const isStale = !s.hasData || staleDays > 2;
           const cls = s.missingCount || s.flaggedRecent.length ? 'alert' : isStale ? 'stale' : '';
           const title = `${esc(s.name)}${s.storeNumber ? ` <span class="muted small">#${esc(s.storeNumber)}</span>` : ''}`;
+          const manage = `<div class="item-actions">
+              <button type="button" class="btn sm" data-store-newcode="${s.id}">New link</button>
+              <button type="button" class="btn sm danger" data-store-remove="${s.id}">Remove store</button>
+            </div>`;
           if (!s.hasData) {
-            return `<div class="item store-card stale"><div class="item-main">
+            return `<div class="item store-card stale" data-store="${s.id}"><div class="item-main">
               <div class="item-top"><span class="item-title">${title}</span><span class="badge amber">No data yet</span></div>
-              <div class="item-sub">This store hasn't synced. Make sure the manager connected with their code.</div></div></div>`;
+              <div class="item-sub">This store hasn't synced yet. Send the manager the store's link, or tap New link if it was lost.</div>
+              ${manage}</div></div>`;
           }
           const badges = [
             trendBadgeOf(s),
@@ -633,6 +638,7 @@ function renderRegion() {
             ...s.flaggedRecent.map((f) => `<div class="item-sub"><b>${esc(fmtDate(f.date))}</b> ${statusBadge(f.status)} ${esc(f.note)}</div>`),
             ...s.outliers.map((o) => `<div class="item-sub">Unusual: <b>${esc(o.weekday)} ${esc(fmtDate(o.date))}</b> ${fmtNum(o.count)} vs usual ≈ ${fmtNum(o.expected)} (${o.pct > 0 ? '+' : ''}${o.pct.toFixed(0)}%)</div>`),
             `<div class="item-sub">Manager: ${esc(s.managerName || '—')} · last sync ${esc(timeAgo(s.lastSync))} · ${s.cleanDays} normal days logged</div>`,
+            manage,
           ].join('');
           return `<div class="item store-card ${cls} ${regionOpen.has(s.id) ? 'open' : ''}" data-store="${s.id}"><div class="item-main">
             <div class="item-top"><span class="item-title">${title}</span><span class="item-count">${fmtNum(s.rolling7, 1)}</span></div>
@@ -647,7 +653,83 @@ function renderRegion() {
           </div></div>`;
         })
         .join('')
-    : '<div class="empty">No stores in this region yet. Add them on the server with <code>add-store</code>.</div>';
+    : '<div class="empty">No stores in this region yet. Tap <b>+ Add a store</b> above.</div>';
+}
+
+// ---------- RM: add stores & manage their links
+function storeLink(code) {
+  return `${location.origin}${location.pathname}#connect=${encodeURIComponent(code)}&server=${encodeURIComponent(sync.server)}`;
+}
+
+function showLinkSheet(storeName, code) {
+  const link = storeLink(code);
+  $('link-title').textContent = `Sync link for ${storeName}`;
+  $('link-url').textContent = link;
+  $('link-sheet').classList.remove('hidden');
+  $('btn-link-copy').onclick = async () => {
+    const ok = await copyText(link);
+    toast(ok ? 'Link copied. Paste it into a text or email.' : 'Copy failed. Press and hold the link to copy it.', ok ? 'success' : 'warning');
+  };
+  $('btn-link-share').onclick = async () => {
+    const text = `Day Tracker: tap this link on your phone to connect ${storeName} to the region.`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: `Day Tracker · ${storeName}`, text, url: link });
+        return;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+    $('btn-link-copy').click();
+  };
+  $('btn-link-done').onclick = async () => {
+    if (!(await ask("Close? This link won't be shown again. If it gets lost, use New link on the store's card.", { ok: 'Close' }))) return;
+    $('link-sheet').classList.add('hidden');
+  };
+}
+
+async function addStore(e) {
+  e.preventDefault();
+  const name = $('as-name').value.trim();
+  const storeNumber = $('as-number').value.trim();
+  if (!name) return toast("Enter the store's name.", 'warning');
+  $('btn-as-submit').disabled = true;
+  try {
+    const r = await api('/api/region/stores', { method: 'POST', body: { name, storeNumber } });
+    $('as-name').value = '';
+    $('as-number').value = '';
+    $('add-store-details').open = false;
+    showLinkSheet(`${r.name}${r.storeNumber ? ` #${r.storeNumber}` : ''}`, r.code);
+    loadRegion();
+  } catch (err) {
+    toast(err.message, 'warning');
+  } finally {
+    $('btn-as-submit').disabled = false;
+  }
+}
+
+async function manageStore(btn) {
+  const id = Number(btn.dataset.storeNewcode || btn.dataset.storeRemove);
+  const s = region?.stores.find((x) => x.id === id);
+  const label = s ? `${s.name}${s.storeNumber ? ` #${s.storeNumber}` : ''}` : 'this store';
+  if (btn.dataset.storeNewcode) {
+    if (!(await ask(`Make a new link for ${label}? The old link stops working, and the store's phone must reconnect with the new one.`, { ok: 'Make new link' }))) return;
+    try {
+      const r = await api(`/api/region/stores/${id}/new-code`, { method: 'POST', body: {} });
+      showLinkSheet(label, r.code);
+    } catch (err) {
+      toast(err.message, 'warning');
+    }
+  } else {
+    if (!(await ask(`Remove ${label} from your region? Its link stops working. Its data is kept on the server.`, { ok: 'Remove', danger: true }))) return;
+    try {
+      await api(`/api/region/stores/${id}/remove`, { method: 'POST', body: {} });
+      toast(`${label} removed.`, 'success');
+      loadRegion();
+    } catch (err) {
+      toast(err.message, 'warning');
+    }
+  }
 }
 
 /** Links like …/#connect=CODE&server=https://… fill in and start the connection. */
@@ -1243,7 +1325,10 @@ function bind() {
   });
   $('btn-region-refresh').addEventListener('click', loadRegion);
   $('region-sort').addEventListener('change', renderRegion);
+  $('add-store-form').addEventListener('submit', addStore);
   $('region-stores').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-store-newcode],[data-store-remove]');
+    if (btn) return manageStore(btn);
     const card = e.target.closest('[data-store]');
     if (!card) return;
     const id = Number(card.dataset.store);
