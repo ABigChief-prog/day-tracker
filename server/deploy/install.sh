@@ -41,13 +41,7 @@ chmod 644 /etc/daytracker.env
 install -m 644 "$SRC_DIR/server/deploy/daytracker.service" /etc/systemd/system/daytracker.service
 
 # Admin helper: runs commands as the service user with the same settings.
-cat > /usr/local/bin/daytracker-admin <<'EOF'
-#!/usr/bin/env bash
-# Usage: sudo daytracker-admin add-store --region 147 --name "R-Store" --number 4473
-set -a; . /etc/daytracker.env; set +a
-exec sudo -E -u daytracker /opt/daytracker/day_tracker_server "$@"
-EOF
-chmod 755 /usr/local/bin/daytracker-admin
+install -m 755 "$SRC_DIR/server/deploy/daytracker-admin" /usr/local/bin/daytracker-admin
 
 systemctl daemon-reload
 systemctl enable --now daytracker

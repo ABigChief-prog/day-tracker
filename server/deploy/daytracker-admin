@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Day Tracker admin commands, run as the service user with the service's settings.
+# Usage: sudo daytracker-admin add-store --region 147 --name "R-Store" --number 4473
+#        sudo daytracker-admin add-rm --region 147 --name "Regional Manager"
+#        sudo daytracker-admin list | new-code <id> | revoke <id>
+set -euo pipefail
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run with sudo: sudo daytracker-admin $*" >&2
+  exit 1
+fi
+set -a; . /etc/daytracker.env; set +a
+# Pass settings explicitly (newer sudo/runuser versions drop the environment).
+exec runuser -u daytracker -- env \
+  DAYTRACKER_DB="$DAYTRACKER_DB" \
+  DAYTRACKER_PUBLIC_URL="$DAYTRACKER_PUBLIC_URL" \
+  DAYTRACKER_APP_URL="$DAYTRACKER_APP_URL" \
+  /opt/daytracker/day_tracker_server "$@"
