@@ -1,5 +1,5 @@
 // Offline support. VERSION is rewritten by build.ps1 on every build so phones pick up updates.
-const VERSION = '20261201-215407';
+const VERSION = '20261201-225046';
 const CACHE = `day-tracker-${VERSION}`;
 const ASSETS = [
   './',
