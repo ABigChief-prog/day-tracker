@@ -75,8 +75,10 @@ impl App {
         if self.data.is_sample {
             let mut count = std::mem::take(&mut self.data.count);
             count.history.retain(|r| !r.id.starts_with(sample::SAMPLE_COUNT_PREFIX));
+            let team = std::mem::take(&mut self.data.team); // employees are never demo data
             self.clear_all();
             self.data.count = count;
+            self.data.team = team;
         }
     }
 
@@ -91,6 +93,7 @@ impl App {
             events: p.events.unwrap_or_default(),
             todos: p.todos.unwrap_or_default(),
             count: p.count.unwrap_or_default(),
+            team: p.team.unwrap_or_default(),
             ..Default::default()
         };
         for e in p.entries {
@@ -107,17 +110,22 @@ impl App {
     pub fn load_sample(&mut self) {
         let profile = std::mem::take(&mut self.data.profile);
         let phases = std::mem::take(&mut self.data.count.phases);
+        let team = std::mem::take(&mut self.data.team);
         self.data = sample::build(self.today);
         self.data.profile = profile;
         self.data.count.phases = phases;
+        self.data.team = team;
     }
 
-    /// Wipes days, tasks, events and counts. Keeps the store profile and count sections.
+    /// Wipes days, tasks, events, counts and employees. Keeps the store profile,
+    /// count sections and shift-checklist duties.
     pub fn clear_all(&mut self) {
         let profile = std::mem::take(&mut self.data.profile);
         let phases = std::mem::take(&mut self.data.count.phases);
+        let duties = std::mem::take(&mut self.data.team.duties);
         self.data = Data { profile, ..Default::default() };
         self.data.count.phases = phases;
+        self.data.team.duties = duties;
     }
 
     pub fn set_profile(&mut self, json: &str) -> Result<(), String> {
@@ -196,6 +204,9 @@ impl App {
         }
         if let Some(c) = p.count {
             self.data.count.merge_history(c.history);
+        }
+        if let Some(t) = p.team {
+            self.data.team.merge(t);
         }
         if let Some(pr) = p.profile {
             let cur = &mut self.data.profile;
@@ -314,6 +325,45 @@ impl App {
     }
     pub fn count_csv(&self, id: &str) -> Option<String> {
         self.data.count.csv(id)
+    }
+
+    // ------------------------------------------------------------ employees
+
+    pub fn team_view(&self, day: &str) -> Result<crate::team::TeamView<'_>, String> {
+        let d = if day.is_empty() { self.today } else { Date::parse_iso(day).ok_or("Pick a valid date.")? };
+        Ok(self.data.team.view(d, self.today))
+    }
+    pub fn team_upsert_employee(&mut self, json: &str, new_id: &str) -> Result<(), String> {
+        self.data.team.upsert_employee(json, new_id)
+    }
+    pub fn team_remove_employee(&mut self, id: &str) {
+        self.data.team.remove_employee(id)
+    }
+    pub fn team_upsert_reminder(&mut self, json: &str, new_id: &str) -> Result<(), String> {
+        self.data.team.upsert_reminder(json, new_id)
+    }
+    pub fn team_toggle_reminder(&mut self, id: &str) {
+        let now = self.now.clone();
+        self.data.team.toggle_reminder(id, &now)
+    }
+    pub fn team_delete_reminder(&mut self, id: &str) {
+        self.data.team.delete_reminder(id)
+    }
+    pub fn team_clear_done_reminders(&mut self) -> usize {
+        self.data.team.clear_done_reminders()
+    }
+    pub fn team_set_duties(&mut self, json: &str) -> Result<(), String> {
+        self.data.team.set_duties(json)
+    }
+    pub fn team_check(&mut self, day: &str, duty_id: &str, by: &str) -> Result<(), String> {
+        let d = Date::parse_iso(day).ok_or("Pick a valid date.")?;
+        let now = self.now.clone();
+        self.data.team.check(d, duty_id, by, &now, self.today)
+    }
+    pub fn team_uncheck(&mut self, day: &str, duty_id: &str) -> Result<(), String> {
+        let d = Date::parse_iso(day).ok_or("Pick a valid date.")?;
+        self.data.team.uncheck(d, duty_id);
+        Ok(())
     }
 
     // ------------------------------------------------------------ to-dos
@@ -504,6 +554,21 @@ mod tests {
         b.clear_all();
         assert_eq!(b.data.count.phases[0].name, "Wall");
         assert!(b.data.count.session.is_none());
+    }
+
+    #[test]
+    fn employees_survive_demo_and_sync_roundtrip() {
+        let mut a = app();
+        a.load_sample();
+        a.team_upsert_employee(r#"{"name":"Sam"}"#, "e1").unwrap();
+        a.upsert_entry("2026-11-30", "200", "Normal", "").unwrap(); // goes live
+        assert_eq!(a.data.team.employees.len(), 1);
+        let mut b = app();
+        b.load(&a.save()).unwrap();
+        assert_eq!(b.data.team, a.data.team);
+        b.clear_all();
+        assert!(b.data.team.employees.is_empty());
+        assert!(!b.data.team.duties.is_empty());
     }
 
     #[test]

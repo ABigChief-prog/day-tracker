@@ -22,14 +22,14 @@
 //!   DAYTRACKER_PUBLIC_URL  this server's public https URL, used in enrolment links
 
 use axum::{
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{DefaultBodyLimit, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
 use day_tracker_core::{
-    analytics::{Tier, Trend},
+    analytics::Trend,
     app::App,
     date::Date,
     model::Status,
@@ -321,10 +321,10 @@ struct FlagNote {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct DaySlot {
-    short: &'static str,
-    avg: Option<f64>,
-    tier: Tier,
+struct DayPoint {
+    date: Date,
+    count: u32,
+    normal: bool,
 }
 
 #[derive(Serialize)]
@@ -353,8 +353,11 @@ struct StoreSummary {
     missing_count: usize,
     missing_dates: Vec<Date>,
     flagged_recent: Vec<FlagNote>,
-    outliers: Vec<serde_json::Value>,
-    weekdays: Vec<DaySlot>,
+    /// All completed transactions logged Monday..today / 1st of month..today.
+    week_total: u64,
+    month_total: u64,
+    /// Last 30 days of logged counts, for the DM's trend chart.
+    series: Vec<DayPoint>,
     cig: Option<CigSummary>,
     count_in_progress: bool,
 }
@@ -381,8 +384,9 @@ fn summarize(id: i64, name: String, number: String, data: Option<(String, String
         missing_count: 0,
         missing_dates: vec![],
         flagged_recent: vec![],
-        outliers: vec![],
-        weekdays: vec![],
+        week_total: 0,
+        month_total: 0,
+        series: vec![],
         cig: None,
         count_in_progress: false,
     };
@@ -412,8 +416,18 @@ fn summarize(id: i64, name: String, number: String, data: Option<(String, String
         .filter(|e| e.date >= cutoff && e.status != Status::Normal)
         .map(|e| FlagNote { date: e.date, status: e.status, note: e.note.clone() })
         .collect();
-    s.outliers = a.outliers.iter().filter_map(|o| serde_json::to_value(o).ok()).collect();
-    s.weekdays = a.weekdays.iter().map(|w| DaySlot { short: w.short, avg: w.avg, tier: w.tier }).collect();
+    let week_start = today.add_days(-((today.weekday() as i32 + 6) % 7)); // Monday
+    let (y, m, _) = today.ymd();
+    let month_start = Date::from_ymd(y, m, 1).unwrap_or(today);
+    let sum_from = |start: Date| -> u64 { app.data.entries.range(start..=today).map(|(_, e)| e.count as u64).sum() };
+    s.week_total = sum_from(week_start);
+    s.month_total = sum_from(month_start);
+    s.series = app
+        .data
+        .entries
+        .range(today.add_days(-29)..=today)
+        .map(|(_, e)| DayPoint { date: e.date, count: e.count, normal: e.status == Status::Normal })
+        .collect();
     let cv = app.count_view();
     s.count_in_progress = cv.active.is_some();
     s.cig = cv.history.first().map(|r| CigSummary { date: r.date, total_packs: r.total_packs, delta: r.delta });
@@ -454,11 +468,8 @@ async fn region(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<
     })))
 }
 
-// ---------------------------------------------------------------- RM store management
-// An RM can add stores to HER OWN region and replace or turn off their codes.
-// RM codes themselves can only be managed on the server (admin CLI).
-
-const MAX_STORES_PER_REGION: i64 = 300;
+// ---------------------------------------------------------------- accounts
+// Store and DM accounts are created on the server only (admin CLI). The DM is view-only.
 
 fn create_account(db: &Connection, role: &str, region: &str, name: &str, number: &str) -> rusqlite::Result<(i64, String)> {
     let code = new_code();
@@ -475,73 +486,6 @@ fn replace_code(db: &Connection, id: i64) -> rusqlite::Result<String> {
     // A new code is usually for a new phone: unlink the old one.
     db.execute("UPDATE snapshots SET device_id = '' WHERE account_id = ?1", params![id])?;
     Ok(code)
-}
-
-fn clean_text(s: &str, max: usize) -> String {
-    s.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string()
-}
-
-/// The store must be a store account in the RM's own region.
-fn owned_store(db: &Connection, rm: &Account, id: i64) -> ApiResult<String> {
-    let name: Option<String> = db
-        .query_row(
-            "SELECT name FROM accounts WHERE id = ?1 AND role = 'store' AND region = ?2",
-            params![id, rm.region],
-            |r| r.get(0),
-        )
-        .optional()?;
-    name.ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "not_found", "That store isn't in your region.".into()))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NewStoreBody {
-    name: String,
-    #[serde(default)]
-    store_number: String,
-}
-
-async fn add_store(State(st): State<AppState>, headers: HeaderMap, Json(b): Json<NewStoreBody>) -> ApiResult<Json<serde_json::Value>> {
-    let rm = authenticate(&st, &headers, Some("rm")).await?;
-    let name = clean_text(&b.name, 60);
-    let number = clean_text(&b.store_number, 30);
-    if name.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "Enter the store's name.".into()));
-    }
-    let db = st.db.lock().unwrap();
-    let (count, dup): (i64, i64) = db.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(store_number <> '' AND store_number = ?2), 0)
-         FROM accounts WHERE role = 'store' AND region = ?1 AND revoked = 0",
-        params![rm.region, number],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    if count >= MAX_STORES_PER_REGION {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "limit", format!("A region can have up to {MAX_STORES_PER_REGION} stores.")));
-    }
-    if dup > 0 {
-        return Err(ApiError(StatusCode::CONFLICT, "duplicate", format!("Store #{number} is already in your region. Use New link on its card instead.")));
-    }
-    let (id, code) = create_account(&db, "store", &rm.region, &name, &number)?;
-    println!("RM \"{}\" (region {}) added store {id} \"{name}\" #{number}", rm.name, rm.region);
-    Ok(Json(json!({ "id": id, "name": name, "storeNumber": number, "code": code })))
-}
-
-async fn store_new_code(State(st): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<serde_json::Value>> {
-    let rm = authenticate(&st, &headers, Some("rm")).await?;
-    let db = st.db.lock().unwrap();
-    let name = owned_store(&db, &rm, id)?;
-    let code = replace_code(&db, id)?;
-    println!("RM \"{}\" issued a new code for store {id}", rm.name);
-    Ok(Json(json!({ "id": id, "name": name, "code": code })))
-}
-
-async fn store_remove(State(st): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<serde_json::Value>> {
-    let rm = authenticate(&st, &headers, Some("rm")).await?;
-    let db = st.db.lock().unwrap();
-    owned_store(&db, &rm, id)?;
-    db.execute("UPDATE accounts SET revoked = 1 WHERE id = ?1", params![id])?;
-    println!("RM \"{}\" removed store {id}", rm.name);
-    Ok(Json(json!({ "id": id, "removed": true })))
 }
 
 // ===================================================================== serve
@@ -565,9 +509,6 @@ fn router(db: Connection) -> Router {
         .route("/api/connect", axum::routing::post(connect))
         .route("/api/sync", get(pull).post(push))
         .route("/api/region", get(region))
-        .route("/api/region/stores", axum::routing::post(add_store))
-        .route("/api/region/stores/{id}/new-code", axum::routing::post(store_new_code))
-        .route("/api/region/stores/{id}/remove", axum::routing::post(store_remove))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(cors())
         .with_state(state)
@@ -703,15 +644,9 @@ mod tests {
     }
 
     #[test]
-    fn rm_can_only_manage_own_region() {
+    fn new_code_replaces_old() {
         let db = open_db(":memory:").unwrap();
-        let (rm_id, _) = create_account(&db, "rm", "147", "RM", "").unwrap();
         let (mine, old) = create_account(&db, "store", "147", "Mine", "1").unwrap();
-        let (theirs, _) = create_account(&db, "store", "999", "Theirs", "2").unwrap();
-        let rm = Account { id: rm_id, role: "rm".into(), region: "147".into(), name: "RM".into(), store_number: String::new() };
-        assert!(owned_store(&db, &rm, mine).is_ok());
-        assert!(owned_store(&db, &rm, theirs).is_err());
-        assert!(owned_store(&db, &rm, rm_id).is_err()); // can't touch RM accounts
         let new = replace_code(&db, mine).unwrap();
         assert!(find_account(&db, &old).unwrap().is_none());
         assert_eq!(find_account(&db, &new).unwrap().unwrap().id, mine);
@@ -723,12 +658,20 @@ mod tests {
         app.set_clock("2026-12-01", "2026-12-01T12:00:00Z").unwrap();
         app.load_sample();
         app.upsert_entry("2026-11-30", "250", "Normal", "").unwrap(); // goes live: 1 real day
+        app.upsert_entry("2026-11-29", "100", "Normal", "").unwrap(); // last week (Sunday)
+        app.upsert_entry("2026-12-01", "300", "Flagged", "").unwrap();
         app.count_start();
         app.count_enter(40).unwrap();
+        app.team_upsert_employee(r#"{"name":"Sam","phone":"555"}"#, "e1").unwrap();
         let s = summarize(1, "R-Store".into(), "4473".into(), Some((app.save(), "t".into())), Date::parse_iso("2026-12-01").unwrap());
         assert!(s.has_data);
-        assert_eq!(s.latest_clean.unwrap()["count"], 250);
+        assert_eq!(s.latest_clean.as_ref().unwrap()["count"], 250);
         assert!(s.count_in_progress);
-        assert_eq!(s.weekdays.len(), 7);
+        assert_eq!(s.week_total, 550); // Mon 11/30 + Tue 12/1 (flagged days still count)
+        assert_eq!(s.month_total, 300); // December so far
+        assert_eq!(s.series.len(), 3);
+        // The DM never receives employee data.
+        let out = serde_json::to_string(&s).unwrap();
+        assert!(!out.contains("Sam") && !out.contains("555"));
     }
 }

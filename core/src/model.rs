@@ -303,6 +303,7 @@ pub struct Data {
     pub events: Vec<RepeatEvent>,
     pub todos: Vec<Todo>,
     pub count: crate::count::CigCount,
+    pub team: crate::team::Team,
 }
 
 #[derive(Serialize)]
@@ -317,6 +318,7 @@ struct WireOut<'a> {
     repeatable_events: &'a [RepeatEvent],
     todos: &'a [Todo],
     cig_count: &'a crate::count::CigCount,
+    team: &'a crate::team::Team,
 }
 
 impl Data {
@@ -336,6 +338,7 @@ impl Data {
             repeatable_events: &self.events,
             todos: &self.todos,
             cig_count: &self.count,
+            team: &self.team,
         };
         let r = if pretty { serde_json::to_string_pretty(&w) } else { serde_json::to_string(&w) };
         r.expect("serializing plain data cannot fail")

@@ -20,6 +20,7 @@ pub struct Parsed {
     pub events: Option<Vec<RepeatEvent>>,
     pub todos: Option<Vec<Todo>>,
     pub count: Option<crate::count::CigCount>,
+    pub team: Option<crate::team::Team>,
     pub issues: Vec<Issue>,
 }
 
@@ -54,6 +55,7 @@ pub fn parse_json(text: &str, now: &str) -> Result<Parsed, String> {
         p.is_sample = o.get("isSampleData").and_then(Value::as_bool);
         p.profile = o.get("profile").filter(|x| x.is_object()).map(Profile::from_value);
         p.count = o.get("cigCount").filter(|x| x.is_object()).map(crate::count::CigCount::from_value);
+        p.team = o.get("team").filter(|x| x.is_object()).map(crate::team::Team::from_value);
         if let Some(arr) = o.get("repeatableEvents").and_then(Value::as_array) {
             let mut evs = Vec::new();
             for (i, x) in arr.iter().enumerate() {

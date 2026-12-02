@@ -179,7 +179,149 @@ function renderAll() {
   renderLog();
   renderTasks();
   renderCount();
+  renderStaff();
   renderMore();
+}
+
+// ---------- Staff (store only; never synced to the DM's view)
+const SHIFT_LABEL = { Opening: 'Opening', Anytime: 'Anytime', Closing: 'Closing' };
+
+function reminderItemHtml(r) {
+  const badge = {
+    overdue: `<span class="badge rose">Overdue · ${esc(fmtDate(r.due))}</span>`,
+    today: '<span class="badge amber">Due today</span>',
+    upcoming: `<span class="badge">Due ${esc(fmtDate(r.due))}</span>`,
+    done: `<span class="badge">${esc(fmtDate(r.due))}</span>`,
+  }[r.state];
+  return `<div class="item ${r.done ? 'done' : ''}">
+    <button type="button" class="check ${r.done ? 'on' : ''}" data-rem-toggle="${esc(r.id)}" aria-label="${r.done ? 'Mark not done' : 'Mark done'}"></button>
+    <div class="item-main">
+      <span class="item-title">${esc(r.title)}</span>
+      <div class="badges" style="justify-content:flex-start">${badge}${r.employeeName ? `<span class="badge indigo">${esc(r.employeeName)}</span>` : ''}</div>
+      <div class="item-actions">
+        <button type="button" class="btn sm" data-rem-edit="${esc(r.id)}">Edit</button>
+        <button type="button" class="btn sm danger" data-rem-del="${esc(r.id)}">Delete</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function tenure(start) {
+  if (!start) return '';
+  const days = Math.round((parseIso(todayIso()) - parseIso(start)) / 86400000);
+  if (days < 0) return `starts ${fmtDate(start)}`;
+  if (days < 60) return `${days} days`;
+  const months = Math.floor(days / 30.4);
+  return months < 24 ? `${months} months` : `${(days / 365.25).toFixed(1)} years`;
+}
+
+function renderStaff() {
+  if (!$('chk-date').value) $('chk-date').value = todayIso();
+  const v = J(t.team_view($('chk-date').value));
+  ui.team = v;
+  // Checklist
+  $('chk-progress').textContent = `${v.doneCount} of ${v.dutyCount} done`;
+  $('chk-progress').className = `badge ${v.dutyCount && v.doneCount === v.dutyCount ? 'green' : ''}`;
+  let lastShift = '';
+  $('chk-list').innerHTML = v.checklist.length
+    ? v.checklist
+        .map((r) => {
+          const head = r.duty.shift !== lastShift ? `<div class="chk-shift">${SHIFT_LABEL[r.duty.shift]}</div>` : '';
+          lastShift = r.duty.shift;
+          const done = r.doneBy != null;
+          const at = done && r.doneAt ? new Date(r.doneAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+          return `${head}<div class="chk-row ${done ? 'done' : ''}" data-duty="${esc(r.duty.id)}" role="button" tabindex="0">
+            <span class="check ${done ? 'on' : ''}" aria-hidden="true"></span>
+            <div class="item-main"><span class="item-title">${esc(r.duty.title)}</span>
+              ${done ? `<span class="item-sub">${esc(r.doneByName)}${at ? ` · ${esc(at)}` : ''}</span>` : ''}</div>
+          </div>`;
+        })
+        .join('')
+    : '<div class="empty">No duties yet. Tap Edit duties to add your opening and closing duties.</div>';
+  if (!$('duty-details').open) ui.dutyDraft = null;
+  if (!ui.dutyDraft) ui.dutyDraft = v.checklist.map((r) => ({ ...r.duty }));
+  renderDutyEditor();
+
+  // Reminders
+  const sel = $('rem-emp');
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">General (no one)</option>${v.employees.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}`;
+  sel.value = v.employees.some((e) => e.id === cur) ? cur : '';
+  $('rem-list').innerHTML = v.reminders.length
+    ? v.reminders.map(reminderItemHtml).join('')
+    : '<div class="empty">No reminders. Add reviews, certifications, or anything with a date.</div>';
+  const tb = $('tab-badge-staff');
+  tb.textContent = String(v.dueNow);
+  tb.classList.toggle('hidden', !v.dueNow);
+
+  // Employees
+  $('emp-count').textContent = `${v.employees.length}`;
+  $('emp-list').innerHTML = v.employees.length
+    ? v.employees
+        .map(
+          (e) => `<div class="item"><div class="item-main">
+          <div class="item-top"><span class="item-title">${esc(e.name)}</span>${e.role ? `<span class="badge">${esc(e.role)}</span>` : ''}</div>
+          <div class="item-sub">${e.phone ? `<a href="tel:${esc(e.phone.replace(/[^\d+]/g, ''))}" style="color:var(--sky)">${esc(e.phone)}</a>` : ''}${e.phone && e.startDate ? ' · ' : ''}${e.startDate ? `since ${esc(fmtDate(e.startDate))} (${esc(tenure(e.startDate))})` : ''}</div>
+          ${e.notes ? `<div class="item-note">${esc(e.notes)}</div>` : ''}
+          <div class="item-actions">
+            <button type="button" class="btn sm" data-emp-edit="${esc(e.id)}">Edit</button>
+            <button type="button" class="btn sm danger" data-emp-del="${esc(e.id)}">Remove</button>
+          </div>
+        </div></div>`
+        )
+        .join('')
+    : '<div class="empty">No employees yet.</div>';
+}
+
+function renderDutyEditor() {
+  const list = ui.dutyDraft || [];
+  $('duty-editor').innerHTML = list
+    .map(
+      (d, i) => `<div class="duty-row">
+        <input data-duty-i="${i}" data-f="title" maxlength="80" value="${esc(d.title)}" placeholder="Duty" />
+        <select data-duty-i="${i}" data-f="shift">${['Opening', 'Anytime', 'Closing'].map((s) => `<option ${d.shift === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        <button type="button" class="btn sm danger" data-duty-del="${i}" aria-label="Remove duty">✕</button>
+      </div>`
+    )
+    .join('');
+}
+
+function resetEmpForm() {
+  ui.editingEmpId = null;
+  ['emp-name', 'emp-role', 'emp-phone', 'emp-start', 'emp-notes'].forEach((id) => ($(id).value = ''));
+  $('emp-summary').textContent = '+ Add employee';
+  $('emp-details').open = false;
+}
+
+function resetRemForm() {
+  ui.editingRemId = null;
+  $('rem-title').value = '';
+  $('rem-due').value = '';
+  $('btn-rem-submit').textContent = 'Add reminder';
+  $('btn-rem-cancel').classList.add('hidden');
+}
+
+/** Ask who did a duty: employees as big buttons, plus "Me (manager)". */
+function pickWho(dutyTitle) {
+  return new Promise((resolve) => {
+    const emps = ui.team?.employees || [];
+    $('who-title').textContent = `Who did "${dutyTitle}"?`;
+    $('who-picks').innerHTML =
+      emps.map((e) => `<button type="button" data-who="${esc(e.id)}">${esc(e.name)}</button>`).join('') +
+      '<button type="button" data-who="">Me (manager)</button>';
+    const sheet = $('who-sheet');
+    sheet.classList.remove('hidden');
+    const done = (v) => {
+      sheet.classList.add('hidden');
+      sheet.onclick = null;
+      resolve(v);
+    };
+    sheet.onclick = (e) => {
+      const b = e.target.closest('[data-who]');
+      if (b) done(b.dataset.who);
+      else if (e.target === sheet || e.target.id === 'who-cancel') done(null);
+    };
+  });
 }
 
 // ---------- Cigarette count
@@ -454,6 +596,8 @@ function renderSync() {
   $('btn-sync-now').classList.toggle('hidden', sync.role !== 'store');
   $('btn-sync-restore').classList.toggle('hidden', sync.role !== 'store');
   $('tab-region').classList.toggle('hidden', sync.role !== 'rm');
+  // DM phones are view-only: Region + More (to connect/disconnect) only.
+  document.body.classList.toggle('rm', sync.role === 'rm');
   const badge = $('sync-badge');
   if (!on) {
     badge.className = 'badge';
@@ -566,9 +710,28 @@ function storeAttention(s) {
   if (!s.hasData) score += 100;
   const stale = s.lastSync ? (Date.now() - Date.parse(s.lastSync)) / 86400000 : 99;
   if (stale > 2) score += 50;
-  score += s.missingCount * 5 + s.flaggedRecent.length * 3 + s.outliers.length * 2;
+  score += s.missingCount * 5 + s.flaggedRecent.length * 3;
   if (s.trend === 'dipping') score += 4;
   return score;
+}
+
+/** Tiny 30-day line: daily counts (dots amber on flagged days). */
+function sparkline(series, today) {
+  if (!series.length) return '';
+  const W = 300, H = 54, pad = 4;
+  const end = parseIso(today);
+  const dayIdx = (iso) => 29 - Math.round((end - parseIso(iso)) / 86400000);
+  const max = Math.max(1, ...series.map((p) => p.count));
+  const x = (i) => pad + (i / 29) * (W - pad * 2);
+  const y = (v) => H - pad - (v / max) * (H - pad * 2);
+  const pts = series.map((p) => [x(dayIdx(p.date)), y(p.count), p.normal]);
+  const d = pts.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)} ${py.toFixed(1)}`).join(' ');
+  const dots = pts
+    .filter(([, , normal]) => !normal)
+    .map(([px, py]) => `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3" fill="#fbbf24"/>`)
+    .join('');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Last 30 days">
+    <path d="${d}" fill="none" stroke="#38bdf8" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>${dots}</svg>`;
 }
 
 function renderRegion() {
@@ -577,15 +740,14 @@ function renderRegion() {
     return;
   }
   $('region-title').textContent = `Region ${region.region}`;
-  $('region-meta').textContent = `${region.rmName} · ${region.stores.length} store${region.stores.length === 1 ? '' : 's'} · updated ${timeAgo(region.generatedAt)}`;
+  $('region-meta').textContent = `${region.stores.length} store${region.stores.length === 1 ? '' : 's'} · updated ${timeAgo(region.generatedAt)}`;
   const st = region.stores;
-  const withData = st.filter((s) => s.hasData && s.rolling7 != null);
-  const missing = st.filter((s) => s.missingCount > 0).length;
-  const stale = st.filter((s) => !s.lastSync || (Date.now() - Date.parse(s.lastSync)) / 86400000 > 2).length;
-  const avg = withData.length ? withData.reduce((a, s) => a + s.rolling7, 0) / withData.length : null;
+  const withData = st.filter((s) => s.hasData);
+  const weekAll = withData.reduce((a, s) => a + (s.weekTotal || 0), 0);
+  const follow = st.filter((s) => storeAttention(s) >= 3).length;
   $('region-totals').innerHTML = `
-    <div class="stat"><span class="stat-k k-green">Avg 7-day / store</span><span class="stat-v">${fmtNum(avg, 1)}</span><span class="stat-s">${withData.length} reporting</span></div>
-    <div class="stat"><span class="stat-k k-amber">Need follow-up</span><span class="stat-v" style="color:var(--amber)">${missing + stale}</span><span class="stat-s">${missing} with missed days · ${stale} not syncing</span></div>`;
+    <div class="stat"><span class="stat-k k-green">Region this week</span><span class="stat-v">${fmtNum(weekAll)}</span><span class="stat-s">transactions · ${withData.length} reporting</span></div>
+    <div class="stat"><span class="stat-k k-amber">Need follow-up</span><span class="stat-v" style="color:var(--amber)">${follow}</span><span class="stat-s">missed, flagged or not syncing</span></div>`;
 
   const sort = $('region-sort').value;
   const sorted = st.slice().sort((a, b) => {
@@ -596,39 +758,26 @@ function renderRegion() {
   });
   const trendBadgeOf = (s) => {
     const m = { climbing: ['green', '▲'], dipping: ['rose', '▼'], steady: ['sky', '■'] }[s.trend];
-    return m ? `<span class="badge ${m[0]}">${m[1]} ${s.wowPct != null ? `${s.wowPct > 0 ? '+' : ''}${s.wowPct.toFixed(1)}%` : esc(s.trend)}</span>` : '<span class="badge">Trend: need 14 days</span>';
+    return m ? `<span class="badge ${m[0]}">${m[1]} ${s.wowPct != null ? `${s.wowPct > 0 ? '+' : ''}${s.wowPct.toFixed(1)}%` : esc(s.trend)}</span>` : '<span class="badge">Trend after 14 days</span>';
   };
   $('region-stores').innerHTML = sorted.length
     ? sorted
         .map((s) => {
-          const staleDays = s.lastSync ? (Date.now() - Date.parse(s.lastSync)) / 86400000 : null;
-          const isStale = !s.hasData || staleDays > 2;
-          const cls = s.missingCount || s.flaggedRecent.length ? 'alert' : isStale ? 'stale' : '';
           const title = `${esc(s.name)}${s.storeNumber ? ` <span class="muted small">#${esc(s.storeNumber)}</span>` : ''}`;
-          const manage = `<div class="item-actions">
-              <button type="button" class="btn sm" data-store-newcode="${s.id}">New link</button>
-              <button type="button" class="btn sm danger" data-store-remove="${s.id}">Remove store</button>
-            </div>`;
           if (!s.hasData) {
-            return `<div class="item store-card stale" data-store="${s.id}"><div class="item-main">
+            return `<div class="item store-card stale"><div class="item-main">
               <div class="item-top"><span class="item-title">${title}</span><span class="badge amber">No data yet</span></div>
-              <div class="item-sub">This store hasn't synced yet. Send the manager the store's link, or tap New link if it was lost.</div>
-              ${manage}</div></div>`;
+              <div class="item-sub">This store hasn't synced yet.</div></div></div>`;
           }
+          const staleDays = s.lastSync ? (Date.now() - Date.parse(s.lastSync)) / 86400000 : 99;
+          const isStale = staleDays > 2;
+          const cls = s.missingCount || s.flaggedRecent.length ? 'alert' : isStale ? 'stale' : '';
           const badges = [
             trendBadgeOf(s),
             s.missingCount ? `<span class="badge rose">${s.missingCount} missed day${s.missingCount === 1 ? '' : 's'}</span>` : '',
-            s.flaggedRecent.length ? `<span class="badge amber">${s.flaggedRecent.length} flagged (14d)</span>` : '',
+            s.flaggedRecent.length ? `<span class="badge amber">${s.flaggedRecent.length} flagged</span>` : '',
             isStale ? `<span class="badge amber">Synced ${esc(timeAgo(s.lastSync))}</span>` : '',
-            s.countInProgress ? '<span class="badge indigo">Cig count in progress</span>' : '',
           ].join('');
-          const maxAvg = Math.max(1, ...s.weekdays.map((w) => w.avg || 0));
-          const wk = s.weekdays
-            .map((w) => {
-              const c = w.tier === 'A-Team Priority' ? 'a' : w.tier === 'Lean / Training Window' ? 'lean' : '';
-              return `<div class="${c}" title="${esc(w.tier)}">${w.short}<b>${w.avg != null ? Math.round(w.avg) : '—'}</b></div>`;
-            })
-            .join('');
           const lc = s.latestClean;
           const cig = s.cig
             ? `<div><span>Cig count</span><b>${fmtNum(s.cig.totalPacks)}</b><small class="muted">${esc(fmtDate(s.cig.date))}${s.cig.delta != null ? ` · <span class="${tone(s.cig.delta)}">${s.cig.delta > 0 ? '+' : ''}${fmtNum(s.cig.delta)}</span>` : ''}</small></div>`
@@ -636,100 +785,26 @@ function renderRegion() {
           const more = [
             s.missingDates.length ? `<div class="item-sub"><b>Missed:</b> ${s.missingDates.map((d) => esc(fmtDate(d))).join(', ')}${s.missingCount > s.missingDates.length ? '…' : ''}</div>` : '',
             ...s.flaggedRecent.map((f) => `<div class="item-sub"><b>${esc(fmtDate(f.date))}</b> ${statusBadge(f.status)} ${esc(f.note)}</div>`),
-            ...s.outliers.map((o) => `<div class="item-sub">Unusual: <b>${esc(o.weekday)} ${esc(fmtDate(o.date))}</b> ${fmtNum(o.count)} vs usual ≈ ${fmtNum(o.expected)} (${o.pct > 0 ? '+' : ''}${o.pct.toFixed(0)}%)</div>`),
-            `<div class="item-sub">Manager: ${esc(s.managerName || '—')} · last sync ${esc(timeAgo(s.lastSync))} · ${s.cleanDays} normal days logged</div>`,
-            manage,
+            `<div class="item-sub">Last sync ${esc(timeAgo(s.lastSync))}</div>`,
           ].join('');
           return `<div class="item store-card ${cls} ${regionOpen.has(s.id) ? 'open' : ''}" data-store="${s.id}"><div class="item-main">
-            <div class="item-top"><span class="item-title">${title}</span><span class="item-count">${fmtNum(s.rolling7, 1)}</span></div>
+            <div class="item-top"><span class="item-title">${title}</span></div>
             <div class="badges" style="justify-content:flex-start">${badges}</div>
             <div class="kv">
-              <div><span>Latest day</span><b>${lc ? fmtNum(lc.count) : '—'}</b><small class="muted">${lc ? esc(`${lc.weekday.slice(0, 3)} ${fmtDate(lc.date)}`) : ''}</small></div>
               <div><span>7-day avg</span><b>${fmtNum(s.rolling7, 1)}</b><small class="muted">prior ${fmtNum(s.prior7, 1)}</small></div>
+              <div><span>Latest day</span><b>${lc ? fmtNum(lc.count) : '—'}</b><small class="muted">${lc ? esc(`${lc.weekday.slice(0, 3)} ${fmtDate(lc.date)}`) : ''}</small></div>
               ${cig}
             </div>
-            <div class="wk">${wk}</div>
+            <div class="kv" style="grid-template-columns:1fr 1fr">
+              <div><span>This week</span><b>${fmtNum(s.weekTotal)}</b><small class="muted">transactions</small></div>
+              <div><span>This month</span><b>${fmtNum(s.monthTotal)}</b><small class="muted">transactions</small></div>
+            </div>
+            ${sparkline(s.series, region.today)}
             <div class="store-more">${more}</div>
           </div></div>`;
         })
         .join('')
-    : '<div class="empty">No stores in this region yet. Tap <b>+ Add a store</b> above.</div>';
-}
-
-// ---------- RM: add stores & manage their links
-function storeLink(code) {
-  return `${location.origin}${location.pathname}#connect=${encodeURIComponent(code)}&server=${encodeURIComponent(sync.server)}`;
-}
-
-function showLinkSheet(storeName, code) {
-  const link = storeLink(code);
-  $('link-title').textContent = `Sync link for ${storeName}`;
-  $('link-url').textContent = link;
-  $('link-sheet').classList.remove('hidden');
-  $('btn-link-copy').onclick = async () => {
-    const ok = await copyText(link);
-    toast(ok ? 'Link copied. Paste it into a text or email.' : 'Copy failed. Press and hold the link to copy it.', ok ? 'success' : 'warning');
-  };
-  $('btn-link-share').onclick = async () => {
-    const text = `Day Tracker: tap this link on your phone to connect ${storeName} to the region.`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: `Day Tracker · ${storeName}`, text, url: link });
-        return;
-      }
-    } catch (err) {
-      if (err?.name === 'AbortError') return;
-    }
-    $('btn-link-copy').click();
-  };
-  $('btn-link-done').onclick = async () => {
-    if (!(await ask("Close? This link won't be shown again. If it gets lost, use New link on the store's card.", { ok: 'Close' }))) return;
-    $('link-sheet').classList.add('hidden');
-  };
-}
-
-async function addStore(e) {
-  e.preventDefault();
-  const name = $('as-name').value.trim();
-  const storeNumber = $('as-number').value.trim();
-  if (!name) return toast("Enter the store's name.", 'warning');
-  $('btn-as-submit').disabled = true;
-  try {
-    const r = await api('/api/region/stores', { method: 'POST', body: { name, storeNumber } });
-    $('as-name').value = '';
-    $('as-number').value = '';
-    $('add-store-details').open = false;
-    showLinkSheet(`${r.name}${r.storeNumber ? ` #${r.storeNumber}` : ''}`, r.code);
-    loadRegion();
-  } catch (err) {
-    toast(err.message, 'warning');
-  } finally {
-    $('btn-as-submit').disabled = false;
-  }
-}
-
-async function manageStore(btn) {
-  const id = Number(btn.dataset.storeNewcode || btn.dataset.storeRemove);
-  const s = region?.stores.find((x) => x.id === id);
-  const label = s ? `${s.name}${s.storeNumber ? ` #${s.storeNumber}` : ''}` : 'this store';
-  if (btn.dataset.storeNewcode) {
-    if (!(await ask(`Make a new link for ${label}? The old link stops working, and the store's phone must reconnect with the new one.`, { ok: 'Make new link' }))) return;
-    try {
-      const r = await api(`/api/region/stores/${id}/new-code`, { method: 'POST', body: {} });
-      showLinkSheet(label, r.code);
-    } catch (err) {
-      toast(err.message, 'warning');
-    }
-  } else {
-    if (!(await ask(`Remove ${label} from your region? Its link stops working. Its data is kept on the server.`, { ok: 'Remove', danger: true }))) return;
-    try {
-      await api(`/api/region/stores/${id}/remove`, { method: 'POST', body: {} });
-      toast(`${label} removed.`, 'success');
-      loadRegion();
-    } catch (err) {
-      toast(err.message, 'warning');
-    }
-  }
+    : '<div class="empty">No stores in your region yet. Ask your admin to add them.</div>';
 }
 
 /** Links like …/#connect=CODE&server=https://… fill in and start the connection. */
@@ -800,7 +875,7 @@ function renderHeader() {
   if (sync.role === 'rm') {
     // Regional managers don't run a store log: no demo nags.
     $('store-title').textContent = `Region ${sync.region}`;
-    $('store-sub').textContent = `${sync.name} · regional manager`;
+    $('store-sub').textContent = `${sync.name} · view only`;
     $('mode-badge').className = 'pill live';
     $('mode-badge').textContent = 'RM';
     $('sample-banner').classList.add('hidden');
@@ -919,8 +994,9 @@ function renderToday() {
   // Due tasks
   const tv = J(t.todos_view('ACTIVE', 'SMART'));
   const due = tv.items.filter((x) => x.dueState === 'overdue' || x.dueState === 'today').slice(0, 4);
-  $('due-card').classList.toggle('hidden', due.length === 0);
-  $('due-list').innerHTML = due.map(todoItemHtml).join('');
+  const staffDue = J(t.team_view('')).reminders.filter((r) => r.state === 'overdue' || r.state === 'today');
+  $('due-card').classList.toggle('hidden', due.length + staffDue.length === 0);
+  $('due-list').innerHTML = due.map(todoItemHtml).join('') + staffDue.map(reminderItemHtml).join('');
 }
 
 function trendBadge() {
@@ -1325,10 +1401,7 @@ function bind() {
   });
   $('btn-region-refresh').addEventListener('click', loadRegion);
   $('region-sort').addEventListener('change', renderRegion);
-  $('add-store-form').addEventListener('submit', addStore);
   $('region-stores').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-store-newcode],[data-store-remove]');
-    if (btn) return manageStore(btn);
     const card = e.target.closest('[data-store]');
     if (!card) return;
     const id = Number(card.dataset.store);
@@ -1337,6 +1410,129 @@ function bind() {
   });
   window.addEventListener('online', () => scheduleSync(500));
   window.addEventListener('hashchange', handleConnectLink);
+
+  // Staff: checklist
+  $('chk-date').addEventListener('change', renderStaff);
+  $('chk-prev').addEventListener('click', () => {
+    $('chk-date').value = shiftIso($('chk-date').value || todayIso(), -1);
+    renderStaff();
+  });
+  $('chk-next').addEventListener('click', () => {
+    const next = shiftIso($('chk-date').value || todayIso(), 1);
+    if (next > todayIso()) return toast("Can't check off future days.", 'info');
+    $('chk-date').value = next;
+    renderStaff();
+  });
+  $('chk-list').addEventListener('click', async (e) => {
+    const row = e.target.closest('[data-duty]');
+    if (!row) return;
+    const day = $('chk-date').value || todayIso();
+    const r = ui.team.checklist.find((x) => x.duty.id === row.dataset.duty);
+    if (!r) return;
+    if (r.doneBy != null) {
+      mutate(() => t.team_uncheck(day, r.duty.id));
+      return;
+    }
+    const who = await pickWho(r.duty.title);
+    if (who === null) return;
+    mutate(() => t.team_check(day, r.duty.id, who));
+  });
+  $('duty-editor').addEventListener('input', (e) => {
+    const i = e.target.dataset.dutyI;
+    if (i !== undefined) ui.dutyDraft[Number(i)][e.target.dataset.f] = e.target.value;
+  });
+  $('duty-editor').addEventListener('change', (e) => {
+    const i = e.target.dataset.dutyI;
+    if (i !== undefined) ui.dutyDraft[Number(i)][e.target.dataset.f] = e.target.value;
+  });
+  $('duty-editor').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-duty-del]');
+    if (!b) return;
+    ui.dutyDraft.splice(Number(b.dataset.dutyDel), 1);
+    renderDutyEditor();
+  });
+  $('btn-duty-add').addEventListener('click', () => {
+    ui.dutyDraft.push({ id: newId('duty'), title: '', shift: 'Closing' });
+    renderDutyEditor();
+    $('duty-editor').querySelector(`[data-duty-i="${ui.dutyDraft.length - 1}"][data-f="title"]`)?.focus();
+  });
+  $('btn-duty-save').addEventListener('click', () => {
+    const draft = ui.dutyDraft.map((d) => ({ ...d, id: d.id || newId('duty') }));
+    if (mutate(() => t.team_set_duties(JSON.stringify(draft))) === undefined) return;
+    $('duty-details').open = false;
+    ui.dutyDraft = null;
+    renderStaff();
+    toast('Duties saved.', 'success');
+  });
+
+  // Staff: reminders (also shown on Today when due)
+  $('rem-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const payload = { id: ui.editingRemId || '', title: $('rem-title').value, employeeId: $('rem-emp').value, due: $('rem-due').value };
+    if (!payload.due) return toast('Pick a due date.', 'warning');
+    const editing = !!ui.editingRemId;
+    if (mutate(() => t.team_upsert_reminder(JSON.stringify(payload), newId('rem'))) === undefined) return;
+    resetRemForm();
+    toast(editing ? 'Reminder updated.' : 'Reminder added.', 'success');
+  });
+  $('btn-rem-cancel').addEventListener('click', resetRemForm);
+  $('btn-rem-clear').addEventListener('click', () => {
+    const n = mutate(() => t.team_clear_done_reminders());
+    toast(n ? `Cleared ${n} finished reminder${n === 1 ? '' : 's'}.` : 'No finished reminders.', 'info');
+  });
+  document.body.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-rem-toggle],[data-rem-edit],[data-rem-del],[data-emp-edit],[data-emp-del]');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.remToggle) mutate(() => t.team_toggle_reminder(d.remToggle));
+    else if (d.remDel) mutate(() => t.team_delete_reminder(d.remDel));
+    else if (d.remEdit) {
+      const r = J(t.team_view('')).reminders.find((x) => x.id === d.remEdit);
+      if (!r) return;
+      go('staff');
+      ui.editingRemId = r.id;
+      $('rem-title').value = r.title;
+      $('rem-emp').value = r.employeeId;
+      $('rem-due').value = r.due;
+      $('btn-rem-submit').textContent = 'Save reminder';
+      $('btn-rem-cancel').classList.remove('hidden');
+      $('rem-title').focus();
+    } else if (d.empEdit) {
+      const emp = ui.team.employees.find((x) => x.id === d.empEdit);
+      if (!emp) return;
+      ui.editingEmpId = emp.id;
+      $('emp-name').value = emp.name;
+      $('emp-role').value = emp.role;
+      $('emp-phone').value = emp.phone;
+      $('emp-start').value = emp.startDate || '';
+      $('emp-notes').value = emp.notes;
+      $('emp-summary').textContent = `Editing ${emp.name}`;
+      $('emp-details').open = true;
+      $('emp-name').focus();
+    } else if (d.empDel) {
+      const emp = ui.team.employees.find((x) => x.id === d.empDel);
+      if (await ask(`Remove ${emp?.name || 'this employee'}? Their open reminders are deleted too. Past checklist entries stay.`, { ok: 'Remove', danger: true }))
+        mutate(() => t.team_remove_employee(d.empDel));
+    }
+  });
+
+  // Staff: employees
+  $('emp-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const payload = {
+      id: ui.editingEmpId || '',
+      name: $('emp-name').value,
+      role: $('emp-role').value,
+      phone: $('emp-phone').value,
+      startDate: $('emp-start').value,
+      notes: $('emp-notes').value,
+    };
+    const editing = !!ui.editingEmpId;
+    if (mutate(() => t.team_upsert_employee(JSON.stringify(payload), newId('emp'))) === undefined) return;
+    resetEmpForm();
+    toast(editing ? 'Employee updated.' : 'Employee added.', 'success');
+  });
+  $('btn-emp-cancel').addEventListener('click', resetEmpForm);
 
   // Cigarette count
   $('btn-cnt-start').addEventListener('click', () => {
@@ -1757,8 +1953,9 @@ async function boot() {
   if (!sync.code && sync.server) $('sync-server').value = sync.server;
   if (!handleConnectLink()) {
     const start = location.hash.slice(1);
-    const tabs = ['today', 'count', 'trends', 'log', 'tasks', 'more', ...(sync.role === 'rm' ? ['region'] : [])];
-    go(tabs.includes(start) ? start : sync.role === 'rm' ? 'region' : 'today');
+    // Stores open on the cig count; DM phones only have Region + More.
+    const tabs = sync.role === 'rm' ? ['region', 'more'] : ['count', 'today', 'staff', 'trends', 'log', 'tasks', 'more'];
+    go(tabs.includes(start) ? start : tabs[0]);
   }
   if (note) toast(note, 'info');
   if (sync.role === 'store') scheduleSync(1500);

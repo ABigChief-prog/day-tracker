@@ -3,7 +3,7 @@
   "short_name": "Day Tracker",
   "description": "Log daily register transactions, spot trends, and plan staffing.",
   "id": "./",
-  "start_url": "./#today",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

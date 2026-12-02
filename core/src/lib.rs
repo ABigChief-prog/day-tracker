@@ -8,6 +8,7 @@ pub mod date;
 pub mod io;
 pub mod model;
 pub mod sample;
+pub mod team;
 
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -140,6 +141,39 @@ impl Tracker {
     }
     pub fn count_csv(&self, id: &str) -> String {
         self.app.count_csv(id).unwrap_or_default()
+    }
+
+    // ---- employees (store only)
+    /// `day` = checklist day (YYYY-MM-DD) or "" for today.
+    pub fn team_view(&self, day: &str) -> Result<String, JsError> {
+        self.app.team_view(day).map(|v| json(&v)).map_err(err)
+    }
+    pub fn team_upsert_employee(&mut self, employee_json: &str, new_id: &str) -> Result<(), JsError> {
+        self.app.team_upsert_employee(employee_json, new_id).map_err(err)
+    }
+    pub fn team_remove_employee(&mut self, id: &str) {
+        self.app.team_remove_employee(id)
+    }
+    pub fn team_upsert_reminder(&mut self, reminder_json: &str, new_id: &str) -> Result<(), JsError> {
+        self.app.team_upsert_reminder(reminder_json, new_id).map_err(err)
+    }
+    pub fn team_toggle_reminder(&mut self, id: &str) {
+        self.app.team_toggle_reminder(id)
+    }
+    pub fn team_delete_reminder(&mut self, id: &str) {
+        self.app.team_delete_reminder(id)
+    }
+    pub fn team_clear_done_reminders(&mut self) -> usize {
+        self.app.team_clear_done_reminders()
+    }
+    pub fn team_set_duties(&mut self, duties_json: &str) -> Result<(), JsError> {
+        self.app.team_set_duties(duties_json).map_err(err)
+    }
+    pub fn team_check(&mut self, day: &str, duty_id: &str, by: &str) -> Result<(), JsError> {
+        self.app.team_check(day, duty_id, by).map_err(err)
+    }
+    pub fn team_uncheck(&mut self, day: &str, duty_id: &str) -> Result<(), JsError> {
+        self.app.team_uncheck(day, duty_id).map_err(err)
     }
 
     pub fn todos_view(&self, filter: &str, sort: &str) -> String {

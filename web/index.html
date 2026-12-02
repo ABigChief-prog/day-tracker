@@ -161,18 +161,76 @@
           </select>
         </div>
       </div>
-      <details class="card" id="add-store-details">
-        <summary class="btn primary block">+ Add a store</summary>
-        <form id="add-store-form" class="stack" autocomplete="off" style="margin-top:10px">
-          <p class="muted small">Creates a sync link for the store. Send it to the store manager; tapping it connects their phone to your region.</p>
-          <div class="grid-2 tight">
-            <label class="field"><span class="label">Store name</span><input id="as-name" maxlength="60" placeholder="Main St" /></label>
-            <label class="field"><span class="label">Store #</span><input id="as-number" maxlength="30" inputmode="numeric" placeholder="4473" /></label>
-          </div>
-          <button type="submit" class="btn primary block" id="btn-as-submit">Create store link</button>
-        </form>
-      </details>
       <div id="region-stores" class="stack"></div>
+    </section>
+
+    <!-- ============================== STAFF ============================== -->
+    <section id="view-staff" class="view" aria-label="Staff">
+      <div class="card">
+        <div class="card-head">
+          <h2>Shift checklist</h2>
+          <span id="chk-progress" class="badge"></span>
+        </div>
+        <div class="date-row">
+          <button type="button" class="icon-btn" id="chk-prev" aria-label="Previous day">‹</button>
+          <input id="chk-date" type="date" aria-label="Checklist date" />
+          <button type="button" class="icon-btn" id="chk-next" aria-label="Next day">›</button>
+        </div>
+        <p class="muted small">Tap a duty and pick who did it. Tap again to undo.</p>
+        <div id="chk-list" class="stack"></div>
+        <details id="duty-details">
+          <summary class="btn block">Edit duties</summary>
+          <div id="duty-editor" class="stack" style="margin-top:10px"></div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="btn grow" id="btn-duty-add">+ Add duty</button>
+            <button type="button" class="btn primary grow" id="btn-duty-save">Save duties</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Reminders</h2>
+          <button type="button" class="chip" id="btn-rem-clear">Clear done</button>
+        </div>
+        <form id="rem-form" class="stack" autocomplete="off">
+          <label class="field"><span class="label">Reminder</span><input id="rem-title" maxlength="120" placeholder="90-day review, cert expires, schedule talk…" /></label>
+          <div class="grid-2 tight">
+            <label class="field"><span class="label">Employee</span><select id="rem-emp"></select></label>
+            <label class="field"><span class="label">Due</span><input id="rem-due" type="date" /></label>
+          </div>
+          <div class="row">
+            <button type="button" class="btn hidden" id="btn-rem-cancel">Cancel</button>
+            <button type="submit" class="btn primary grow" id="btn-rem-submit">Add reminder</button>
+          </div>
+        </form>
+        <div id="rem-list" class="stack"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Employees</h2>
+          <span id="emp-count" class="badge"></span>
+        </div>
+        <div id="emp-list" class="stack"></div>
+        <details id="emp-details">
+          <summary class="btn block" id="emp-summary">+ Add employee</summary>
+          <form id="emp-form" class="stack" autocomplete="off" style="margin-top:10px">
+            <div class="grid-2 tight">
+              <label class="field"><span class="label">Name</span><input id="emp-name" maxlength="60" autocomplete="off" /></label>
+              <label class="field"><span class="label">Role</span><input id="emp-role" maxlength="40" placeholder="Clerk, Lead…" /></label>
+              <label class="field"><span class="label">Phone</span><input id="emp-phone" type="tel" maxlength="30" /></label>
+              <label class="field"><span class="label">Start date</span><input id="emp-start" type="date" /></label>
+            </div>
+            <label class="field"><span class="label">Notes</span><input id="emp-notes" maxlength="300" placeholder="Availability, trainings…" /></label>
+            <div class="row">
+              <button type="button" class="btn" id="btn-emp-cancel">Cancel</button>
+              <button type="submit" class="btn primary grow" id="btn-emp-submit">Save employee</button>
+            </div>
+          </form>
+        </details>
+        <p class="muted small">Employee info stays on this phone and in your store's backup. Your DM never sees it.</p>
+      </div>
     </section>
 
     <!-- ============================== COUNT ============================== -->
@@ -335,7 +393,7 @@
 
     <!-- ============================== MORE ============================== -->
     <section id="view-more" class="view" aria-label="More">
-      <form id="profile-form" class="card" autocomplete="off">
+      <form id="profile-form" class="card store-only" autocomplete="off">
         <div class="card-head"><h2>Store profile</h2></div>
         <p class="muted small">Shown in the header and saved inside backups, so your regional manager can tell stores apart.</p>
         <div class="grid-2 tight">
@@ -366,7 +424,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card store-only">
         <div class="card-head"><h2>Backup &amp; share</h2></div>
         <p class="muted small">Your data lives only on this phone. Back it up regularly, or send it to your RM.</p>
         <div class="grid-2 tight">
@@ -380,7 +438,7 @@
         <p class="muted small" id="storage-status"></p>
       </div>
 
-      <div class="card">
+      <div class="card store-only">
         <div class="card-head">
           <h2 id="event-form-title">Repeating events &amp; reminders</h2>
         </div>
@@ -423,7 +481,7 @@
         <p class="muted small">After installing, it opens full-screen and works offline.</p>
       </div>
 
-      <div class="card danger-zone">
+      <div class="card danger-zone store-only">
         <div class="card-head"><h2>Data</h2></div>
         <div class="grid-2 tight">
           <button type="button" class="btn" id="btn-load-sample">Load demo data</button>
@@ -435,14 +493,17 @@
   </main>
 
   <nav class="tabbar" aria-label="Sections">
-    <button type="button" class="tab on" data-tab="today">
-      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg><span>Today</span>
-    </button>
     <button type="button" class="tab hidden" data-tab="region" id="tab-region">
       <svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6" /></svg><span>Region</span>
     </button>
-    <button type="button" class="tab" data-tab="count">
+    <button type="button" class="tab on" data-tab="count">
       <svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10" /></svg><span>Count</span><b class="tab-dot hidden" id="tab-dot-count"></b>
+    </button>
+    <button type="button" class="tab" data-tab="today">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg><span>Today</span>
+    </button>
+    <button type="button" class="tab" data-tab="staff">
+      <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" /></svg><span>Staff</span><b class="tab-badge hidden" id="tab-badge-staff"></b>
     </button>
     <button type="button" class="tab" data-tab="trends">
       <svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 3 3 5-6" /></svg><span>Trends</span>
@@ -468,16 +529,11 @@
     </div>
   </div>
 
-  <div id="link-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="link-title">
+  <div id="who-sheet" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="who-title">
     <div class="sheet">
-      <p id="link-title"></p>
-      <div class="muted small">Send this link to the store manager. It's shown only now, so share it before closing. Anyone with the link can sync as this store.</div>
-      <div class="link-box" id="link-url"></div>
-      <div class="grid-2 tight">
-        <button type="button" class="btn primary" id="btn-link-share">Share…</button>
-        <button type="button" class="btn" id="btn-link-copy">Copy link</button>
-      </div>
-      <button type="button" class="btn block" id="btn-link-done">Done</button>
+      <p id="who-title"></p>
+      <div class="who-picks" id="who-picks"></div>
+      <button type="button" class="btn block" id="who-cancel">Cancel</button>
     </div>
   </div>
 
