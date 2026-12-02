@@ -1,9 +1,8 @@
-[workspace]
+﻿[workspace]
 resolver = "2"
-members = ["core"]
+members = ["core", "server"]
 
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"

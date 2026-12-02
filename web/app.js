@@ -76,6 +76,7 @@ function tick() {
 function persist() {
   try {
     localStorage.setItem(STORAGE_KEY, t.save());
+    scheduleSync();
     return true;
   } catch (e) {
     toast('Could not save on this phone (storage full or blocked). Share a backup now!', 'danger');
@@ -355,6 +356,320 @@ function cntDonePhase() {
   }
 }
 
+// ------------------------------------------------------------------ region sync
+// Connection settings live outside the tracker data (never inside backups).
+const SYNC_KEY = 'store_day_tracker_sync';
+const sync = loadSync();
+let syncTimer = null;
+let syncing = false;
+let region = null; // last RM region payload
+const regionOpen = new Set();
+
+function loadSync() {
+  try {
+    return JSON.parse(localStorage.getItem(SYNC_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+function saveSync() {
+  localStorage.setItem(SYNC_KEY, JSON.stringify(sync));
+}
+const syncOn = () => !!(sync.server && sync.code && sync.role);
+
+async function api(path, { method = 'GET', body, code = sync.code, server = sync.server, timeout = 15000 } = {}) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeout);
+  let res;
+  try {
+    res = await fetch(`${server.replace(/\/+$/, '')}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${code}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      signal: ctl.signal,
+      cache: 'no-store',
+    });
+  } catch (e) {
+    throw Object.assign(new Error(navigator.onLine ? "Can't reach the sync server." : 'No internet connection.'), { offline: true });
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {}
+  if (!res.ok) throw Object.assign(new Error(data?.message || `Server error (${res.status}).`), { status: res.status, code: data?.error });
+  return data ?? text;
+}
+
+function scheduleSync(delay = 4000) {
+  if (!syncOn() || sync.role !== 'store') return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(false), delay);
+}
+
+async function syncNow(manual) {
+  if (!syncOn() || sync.role !== 'store' || syncing) return;
+  if (t.is_sample()) {
+    sync.error = 'Waiting for your first real count (demo data is not synced).';
+    saveSync();
+    renderSync();
+    if (manual) toast(sync.error, 'info');
+    return;
+  }
+  syncing = true;
+  renderSync();
+  try {
+    tick();
+    const r = await api(`/api/sync?deviceId=${encodeURIComponent(J(t.profile()).deviceId)}`, { method: 'POST', body: t.save() });
+    sync.lastSync = r.syncedAt;
+    sync.error = '';
+    if (manual) toast('Synced.', 'success');
+  } catch (e) {
+    sync.error = e.message;
+    if (e.code === 'linked_elsewhere') sync.error = 'This store now syncs from another phone. Reconnect to take it back.';
+    if (e.code === 'bad_code') sync.error = 'Your sync code was turned off or replaced. Ask for a new one.';
+    if (manual || !e.offline) toast(sync.error, 'warning');
+  } finally {
+    syncing = false;
+    saveSync();
+    renderSync();
+  }
+}
+
+function timeAgo(iso) {
+  if (!iso) return 'never';
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (s < 90) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400 * 1.5) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} days ago`;
+}
+
+function renderSync() {
+  const on = syncOn();
+  $('sync-form').classList.toggle('hidden', on);
+  $('sync-connected').classList.toggle('hidden', !on);
+  $('btn-sync-now').classList.toggle('hidden', sync.role !== 'store');
+  $('btn-sync-restore').classList.toggle('hidden', sync.role !== 'store');
+  $('tab-region').classList.toggle('hidden', sync.role !== 'rm');
+  const badge = $('sync-badge');
+  if (!on) {
+    badge.className = 'badge';
+    badge.textContent = 'Off';
+    return;
+  }
+  const bad = !!sync.error;
+  badge.className = `badge ${bad ? 'amber' : 'green'}`;
+  badge.textContent = syncing ? 'Syncing…' : bad ? 'Needs attention' : sync.role === 'rm' ? 'Regional manager' : 'On';
+  const who =
+    sync.role === 'rm'
+      ? `Connected as regional manager <b>${esc(sync.name)}</b> for region <b>${esc(sync.region)}</b>. See the <b>Region</b> tab.`
+      : `Connected as <b>${esc(sync.name)}${sync.storeNumber ? ` #${esc(sync.storeNumber)}` : ''}</b> (region ${esc(sync.region)}). Changes sync automatically. Last sync: <b>${esc(timeAgo(sync.lastSync))}</b>.`;
+  $('sync-status').innerHTML = `${who}${bad ? `<div class="issues" style="margin-top:6px">${esc(sync.error)}</div>` : ''}`;
+}
+
+async function connectSync(server, code, takeover = false) {
+  server = server.trim().replace(/\/+$/, '');
+  code = code.trim();
+  if (!/^https:\/\//i.test(server) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(server)) {
+    toast('The server address must start with https://', 'warning');
+    return;
+  }
+  if (!code) return toast('Enter your sync code.', 'warning');
+  $('btn-sync-connect').disabled = true;
+  try {
+    const me = await api('/api/me', { server, code });
+    let info = me;
+    if (me.role === 'store') {
+      try {
+        info = await api('/api/connect', { method: 'POST', server, code, body: { deviceId: J(t.profile()).deviceId, takeover } });
+      } catch (e) {
+        if (e.code !== 'linked_elsewhere') throw e;
+        if (!(await ask('This store code is already linked to another phone. Use THIS phone for the store from now on? The other phone will stop syncing.', { ok: 'Use this phone' }))) return;
+        return connectSync(server, code, true);
+      }
+    }
+    Object.assign(sync, { server, code, role: me.role, region: me.region, name: me.name, storeNumber: me.storeNumber || '', error: '', lastSync: me.lastSync || '' });
+    saveSync();
+    if (me.role !== 'rm') region = null;
+    // Fill in the store profile from the server if it's empty.
+    const p = J(t.profile());
+    if (me.role === 'store' && !p.storeName && !p.storeNumber) {
+      t.set_profile(JSON.stringify({ ...p, storeName: me.name, storeNumber: me.storeNumber || '', region: me.region }));
+      persist();
+    }
+    renderAll();
+    toast(me.role === 'rm' ? `Connected. Region ${me.region} is in the Region tab.` : `Connected to ${me.name}.`, 'success');
+    if (me.role === 'store') {
+      const localEmpty = t.is_sample() || A.totalLogged === 0;
+      if (info.hasServerData && localEmpty) {
+        if (await ask('The server already has data for this store. Download it to this phone?', { ok: 'Download' })) await restoreFromServer(false);
+      } else {
+        syncNow(false);
+      }
+    } else {
+      go('region');
+      loadRegion();
+    }
+  } catch (e) {
+    toast(e.message, 'warning');
+  } finally {
+    $('btn-sync-connect').disabled = false;
+  }
+}
+
+async function restoreFromServer(confirmFirst = true) {
+  if (confirmFirst && !(await ask("Replace this phone's data with the copy saved on the server?", { ok: 'Replace', danger: true }))) return;
+  try {
+    const data = await api('/api/sync');
+    tick();
+    const p = J(t.profile());
+    t.load(typeof data === 'string' ? data : JSON.stringify(data));
+    t.set_profile(JSON.stringify({ ...J(t.profile()), deviceId: p.deviceId }));
+    t.ensure_device_id(p.deviceId);
+    persist();
+    renderAll();
+    toast('Restored from the server.', 'success');
+  } catch (e) {
+    toast(e.message, 'warning');
+  }
+}
+
+// ---------- Region (RM)
+async function loadRegion() {
+  if (sync.role !== 'rm') return;
+  $('region-meta').textContent = 'Loading…';
+  try {
+    region = await api(`/api/region?today=${todayIso()}`);
+    sync.error = '';
+    try {
+      localStorage.setItem('store_day_tracker_region_cache', JSON.stringify(region));
+    } catch {}
+  } catch (e) {
+    sync.error = e.message;
+    if (!region) {
+      try {
+        region = JSON.parse(localStorage.getItem('store_day_tracker_region_cache'));
+      } catch {}
+    }
+    toast(`${e.message}${region ? ' Showing the last saved copy.' : ''}`, 'warning');
+  }
+  saveSync();
+  renderSync();
+  renderRegion();
+}
+
+function storeAttention(s) {
+  let score = 0;
+  if (!s.hasData) score += 100;
+  const stale = s.lastSync ? (Date.now() - Date.parse(s.lastSync)) / 86400000 : 99;
+  if (stale > 2) score += 50;
+  score += s.missingCount * 5 + s.flaggedRecent.length * 3 + s.outliers.length * 2;
+  if (s.trend === 'dipping') score += 4;
+  return score;
+}
+
+function renderRegion() {
+  if (!region) {
+    $('region-stores').innerHTML = '<div class="empty">No region data yet. Tap Refresh.</div>';
+    return;
+  }
+  $('region-title').textContent = `Region ${region.region}`;
+  $('region-meta').textContent = `${region.rmName} · ${region.stores.length} store${region.stores.length === 1 ? '' : 's'} · updated ${timeAgo(region.generatedAt)}`;
+  const st = region.stores;
+  const withData = st.filter((s) => s.hasData && s.rolling7 != null);
+  const missing = st.filter((s) => s.missingCount > 0).length;
+  const stale = st.filter((s) => !s.lastSync || (Date.now() - Date.parse(s.lastSync)) / 86400000 > 2).length;
+  const avg = withData.length ? withData.reduce((a, s) => a + s.rolling7, 0) / withData.length : null;
+  $('region-totals').innerHTML = `
+    <div class="stat"><span class="stat-k k-green">Avg 7-day / store</span><span class="stat-v">${fmtNum(avg, 1)}</span><span class="stat-s">${withData.length} reporting</span></div>
+    <div class="stat"><span class="stat-k k-amber">Need follow-up</span><span class="stat-v" style="color:var(--amber)">${missing + stale}</span><span class="stat-s">${missing} with missed days · ${stale} not syncing</span></div>`;
+
+  const sort = $('region-sort').value;
+  const sorted = st.slice().sort((a, b) => {
+    if (sort === 'volume') return (b.rolling7 ?? -1) - (a.rolling7 ?? -1);
+    if (sort === 'trend') return Math.abs(b.wowPct ?? 0) - Math.abs(a.wowPct ?? 0);
+    if (sort === 'name') return a.name.localeCompare(b.name);
+    return storeAttention(b) - storeAttention(a) || a.name.localeCompare(b.name);
+  });
+  const trendBadgeOf = (s) => {
+    const m = { climbing: ['green', '▲'], dipping: ['rose', '▼'], steady: ['sky', '■'] }[s.trend];
+    return m ? `<span class="badge ${m[0]}">${m[1]} ${s.wowPct != null ? `${s.wowPct > 0 ? '+' : ''}${s.wowPct.toFixed(1)}%` : esc(s.trend)}</span>` : '<span class="badge">Trend: need 14 days</span>';
+  };
+  $('region-stores').innerHTML = sorted.length
+    ? sorted
+        .map((s) => {
+          const staleDays = s.lastSync ? (Date.now() - Date.parse(s.lastSync)) / 86400000 : null;
+          const isStale = !s.hasData || staleDays > 2;
+          const cls = s.missingCount || s.flaggedRecent.length ? 'alert' : isStale ? 'stale' : '';
+          const title = `${esc(s.name)}${s.storeNumber ? ` <span class="muted small">#${esc(s.storeNumber)}</span>` : ''}`;
+          if (!s.hasData) {
+            return `<div class="item store-card stale"><div class="item-main">
+              <div class="item-top"><span class="item-title">${title}</span><span class="badge amber">No data yet</span></div>
+              <div class="item-sub">This store hasn't synced. Make sure the manager connected with their code.</div></div></div>`;
+          }
+          const badges = [
+            trendBadgeOf(s),
+            s.missingCount ? `<span class="badge rose">${s.missingCount} missed day${s.missingCount === 1 ? '' : 's'}</span>` : '',
+            s.flaggedRecent.length ? `<span class="badge amber">${s.flaggedRecent.length} flagged (14d)</span>` : '',
+            isStale ? `<span class="badge amber">Synced ${esc(timeAgo(s.lastSync))}</span>` : '',
+            s.countInProgress ? '<span class="badge indigo">Cig count in progress</span>' : '',
+          ].join('');
+          const maxAvg = Math.max(1, ...s.weekdays.map((w) => w.avg || 0));
+          const wk = s.weekdays
+            .map((w) => {
+              const c = w.tier === 'A-Team Priority' ? 'a' : w.tier === 'Lean / Training Window' ? 'lean' : '';
+              return `<div class="${c}" title="${esc(w.tier)}">${w.short}<b>${w.avg != null ? Math.round(w.avg) : '—'}</b></div>`;
+            })
+            .join('');
+          const lc = s.latestClean;
+          const cig = s.cig
+            ? `<div><span>Cig count</span><b>${fmtNum(s.cig.totalPacks)}</b><small class="muted">${esc(fmtDate(s.cig.date))}${s.cig.delta != null ? ` · <span class="${tone(s.cig.delta)}">${s.cig.delta > 0 ? '+' : ''}${fmtNum(s.cig.delta)}</span>` : ''}</small></div>`
+            : '<div><span>Cig count</span><b>—</b><small class="muted">none yet</small></div>';
+          const more = [
+            s.missingDates.length ? `<div class="item-sub"><b>Missed:</b> ${s.missingDates.map((d) => esc(fmtDate(d))).join(', ')}${s.missingCount > s.missingDates.length ? '…' : ''}</div>` : '',
+            ...s.flaggedRecent.map((f) => `<div class="item-sub"><b>${esc(fmtDate(f.date))}</b> ${statusBadge(f.status)} ${esc(f.note)}</div>`),
+            ...s.outliers.map((o) => `<div class="item-sub">Unusual: <b>${esc(o.weekday)} ${esc(fmtDate(o.date))}</b> ${fmtNum(o.count)} vs usual ≈ ${fmtNum(o.expected)} (${o.pct > 0 ? '+' : ''}${o.pct.toFixed(0)}%)</div>`),
+            `<div class="item-sub">Manager: ${esc(s.managerName || '—')} · last sync ${esc(timeAgo(s.lastSync))} · ${s.cleanDays} normal days logged</div>`,
+          ].join('');
+          return `<div class="item store-card ${cls} ${regionOpen.has(s.id) ? 'open' : ''}" data-store="${s.id}"><div class="item-main">
+            <div class="item-top"><span class="item-title">${title}</span><span class="item-count">${fmtNum(s.rolling7, 1)}</span></div>
+            <div class="badges" style="justify-content:flex-start">${badges}</div>
+            <div class="kv">
+              <div><span>Latest day</span><b>${lc ? fmtNum(lc.count) : '—'}</b><small class="muted">${lc ? esc(`${lc.weekday.slice(0, 3)} ${fmtDate(lc.date)}`) : ''}</small></div>
+              <div><span>7-day avg</span><b>${fmtNum(s.rolling7, 1)}</b><small class="muted">prior ${fmtNum(s.prior7, 1)}</small></div>
+              ${cig}
+            </div>
+            <div class="wk">${wk}</div>
+            <div class="store-more">${more}</div>
+          </div></div>`;
+        })
+        .join('')
+    : '<div class="empty">No stores in this region yet. Add them on the server with <code>add-store</code>.</div>';
+}
+
+/** Links like …/#connect=CODE&server=https://… fill in and start the connection. */
+function handleConnectLink() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const code = h.get('connect');
+  if (!code) return false;
+  const server = h.get('server') || sync.server || '';
+  history.replaceState(null, '', location.pathname + location.search + '#more');
+  go('more');
+  $('sync-code').value = code;
+  if (server) $('sync-server').value = server;
+  if (syncOn()) {
+    ask(`This phone is already connected (${sync.name}). Switch to the new code?`, { ok: 'Switch' }).then((yes) => yes && connectSync($('sync-server').value, code));
+  } else if (server) {
+    connectSync(server, code);
+  } else {
+    toast('Enter the server address, then tap Connect.', 'info');
+  }
+  return true;
+}
+
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -400,6 +715,15 @@ function renderHeader() {
   $('store-title').textContent = name || 'Store Day Tracker';
   $('store-sub').textContent = p.managerName ? `${p.managerName} · daily transactions` : 'Daily transactions & staffing';
   const sample = t.is_sample();
+  if (sync.role === 'rm') {
+    // Regional managers don't run a store log: no demo nags.
+    $('store-title').textContent = `Region ${sync.region}`;
+    $('store-sub').textContent = `${sync.name} · regional manager`;
+    $('mode-badge').className = 'pill live';
+    $('mode-badge').textContent = 'RM';
+    $('sample-banner').classList.add('hidden');
+    return;
+  }
   $('mode-badge').className = `pill ${sample ? 'sample' : 'live'}`;
   $('mode-badge').textContent = sample ? 'Demo data' : 'Live log';
   $('sample-banner').classList.toggle('hidden', !sample);
@@ -741,6 +1065,7 @@ function resetTodoForm() {
 
 // ---------- More
 function renderMore() {
+  renderSync();
   const p = J(t.profile());
   // Don't clobber fields while the user is typing in them.
   if (!$('profile-form').contains(document.activeElement)) {
@@ -820,6 +1145,7 @@ function go(tab) {
   document.body.classList.toggle('counting', tab === 'count' && ui.cntScreen === 'run');
   window.scrollTo({ top: 0 });
   if (tab === 'trends') renderChart(); // width depends on the now-visible container
+  if (tab === 'region' && !region) loadRegion();
   history.replaceState(null, '', `#${tab}`);
 }
 
@@ -895,6 +1221,37 @@ function bind() {
       showTooltip(Number(d.i), e);
     }
   });
+
+  // Region sync
+  $('sync-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    connectSync($('sync-server').value, $('sync-code').value);
+  });
+  $('btn-sync-now').addEventListener('click', () => syncNow(true));
+  $('btn-sync-restore').addEventListener('click', () => restoreFromServer(true));
+  $('btn-sync-disconnect').addEventListener('click', async () => {
+    if (!(await ask('Disconnect this phone from the sync server? Data on the phone stays. You can reconnect with the same code.', { ok: 'Disconnect' }))) return;
+    const server = sync.server;
+    for (const k of Object.keys(sync)) delete sync[k];
+    sync.server = server; // keep the address handy for reconnecting
+    saveSync();
+    region = null;
+    if (ui.tab === 'region') go('more');
+    renderSync();
+    $('sync-server').value = server || '';
+    $('sync-code').value = '';
+  });
+  $('btn-region-refresh').addEventListener('click', loadRegion);
+  $('region-sort').addEventListener('change', renderRegion);
+  $('region-stores').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-store]');
+    if (!card) return;
+    const id = Number(card.dataset.store);
+    regionOpen.has(id) ? regionOpen.delete(id) : regionOpen.add(id);
+    card.classList.toggle('open');
+  });
+  window.addEventListener('online', () => scheduleSync(500));
+  window.addEventListener('hashchange', handleConnectLink);
 
   // Cigarette count
   $('btn-cnt-start').addEventListener('click', () => {
@@ -1213,6 +1570,8 @@ function bind() {
   let lastDay = todayIso();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    if (sync.role === 'store') scheduleSync(1500);
+    if (sync.role === 'rm' && ui.tab === 'region' && (!region || Date.now() - Date.parse(region.generatedAt) > 5 * 60000)) loadRegion();
     if (todayIso() !== lastDay) {
       lastDay = todayIso();
       tick();
@@ -1309,9 +1668,16 @@ async function boot() {
   resetEventForm();
   renderAll();
   loadEntryIntoForm();
-  const start = location.hash.slice(1);
-  go(['today', 'count', 'trends', 'log', 'tasks', 'more'].includes(start) ? start : 'today');
+  renderSync();
+  if (!sync.code && sync.server) $('sync-server').value = sync.server;
+  if (!handleConnectLink()) {
+    const start = location.hash.slice(1);
+    const tabs = ['today', 'count', 'trends', 'log', 'tasks', 'more', ...(sync.role === 'rm' ? ['region'] : [])];
+    go(tabs.includes(start) ? start : sync.role === 'rm' ? 'region' : 'today');
+  }
   if (note) toast(note, 'info');
+  if (sync.role === 'store') scheduleSync(1500);
+  if (sync.role === 'rm') loadRegion();
 
   requestPersistence();
   registerServiceWorker();

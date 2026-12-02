@@ -102,6 +102,11 @@ impl Date {
         }
     }
 
+    /// For servers: days since 1970-01-01 (e.g. unix seconds / 86400).
+    pub fn from_days_since_epoch(days: i32) -> Self {
+        Date(days)
+    }
+
     pub fn ymd(self) -> (i32, u32, u32) {
         civil_from_days(self.0)
     }

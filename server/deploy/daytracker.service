@@ -1,0 +1,25 @@
+[Unit]
+Description=Store Day Tracker sync server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=daytracker
+Group=daytracker
+EnvironmentFile=/etc/daytracker.env
+ExecStart=/opt/daytracker/day_tracker_server serve
+Restart=always
+RestartSec=3
+
+# Hardening: the service can only write its own data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/daytracker
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
